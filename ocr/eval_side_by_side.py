@@ -240,10 +240,13 @@ def run_side_by_side_evaluation(*, include_all_suites: bool = False) -> Dict[str
             "status_reason": rapid_status.reason,
         }
         if rapid_status.available:
-            rm = _measure_single_run(
-                lambda: rapid_backend.recognize(fx.image, language="eng", quality_mode="auto"),
-                fx.ground_truth,
-            )
+            if prod_metrics.get("engine_name") == "rapidocr":
+                rm = dict(prod_metrics)
+            else:
+                rm = _measure_single_run(
+                    lambda: rapid_backend.recognize(fx.image, language="eng", quality_mode="auto"),
+                    fx.ground_truth,
+                )
             rapid_entry.update(rm)
             rapid_runs.append(rm)
 

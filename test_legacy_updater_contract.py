@@ -43,17 +43,17 @@ app = _load_prismwake_module()
 
 
 class TestLegacyAndV014UpdaterContract(unittest.TestCase):
-    def test_01_repository_and_dual_asset_constants(self) -> None:
+    def test_01_repository_and_single_exe_asset_constants(self) -> None:
         self.assertEqual(app.APP_NAME, "Prismwake")
         self.assertEqual(app.LEGACY_APP_NAME, "HDRSnip Fusion")
         self.assertEqual(app.APP_TAGLINE, "Catch the light. Keep the detail.")
-        self.assertEqual(app.APP_VERSION, "0.1.4")
+        self.assertEqual(app.APP_VERSION, "0.3.0")
         self.assertEqual(app.GITHUB_REPO_OWNER, "shadow728270")
         self.assertEqual(app.GITHUB_REPO_NAME, "HDRScreenshot-FrutigerAqua")
         self.assertEqual(app.PRIMARY_RELEASE_ASSET_NAME, "Prismwake.exe")
-        self.assertEqual(app.LEGACY_RELEASE_ASSET_NAME, "HDRSnipFusion.exe")
-        self.assertIn("Prismwake.exe", app.SUPPORTED_RELEASE_ASSET_NAMES)
-        self.assertIn("HDRSnipFusion.exe", app.SUPPORTED_RELEASE_ASSET_NAMES)
+        self.assertFalse(hasattr(app, "LEGACY_RELEASE_ASSET_NAME"), "Retired dual-asset constant must stay removed")
+        self.assertEqual(tuple(app.SUPPORTED_RELEASE_ASSET_NAMES), ("Prismwake.exe",))
+        self.assertNotIn("HDRSnipFusion.exe", app.SUPPORTED_RELEASE_ASSET_NAMES)
 
     def test_02_update_paths_v012_v013_v014_v015(self) -> None:
         sha = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
@@ -97,11 +97,35 @@ class TestLegacyAndV014UpdaterContract(unittest.TestCase):
         res_014 = app.parse_github_release_payload(dual_payload_014, current_version="0.1.4")
         self.assertEqual(res_014.status, "up_to_date")
 
-        # 4. Forward v0.1.4 -> v0.1.5
-        payload_015 = dict(dual_payload_014, tag_name="v0.1.5")
-        res_015 = app.parse_github_release_payload(payload_015, current_version="0.1.4")
-        self.assertEqual(res_015.status, "update_available")
-        self.assertEqual(res_015.latest_version, "0.1.5")
+        # 4. Forward v0.2.0 -> v0.3.0 single-EXE payload (with Prismwake.exe + .sha256)
+        single_payload_030 = {
+            "tag_name": "v0.3.0",
+            "draft": False,
+            "prerelease": False,
+            "html_url": "https://github.com/shadow728270/HDRScreenshot-FrutigerAqua/releases/tag/v0.3.0",
+            "body": f"Prismwake v0.3.0 — HDR Studio\n{sha}  Prismwake.exe",
+            "assets": [
+                {
+                    "name": "Prismwake.exe",
+                    "size": 42_000_000,
+                    "state": "uploaded",
+                    "digest": f"sha256:{sha}",
+                    "browser_download_url": "https://github.com/shadow728270/HDRScreenshot-FrutigerAqua/releases/download/v0.3.0/Prismwake.exe",
+                },
+                {
+                    "name": "Prismwake.exe.sha256",
+                    "size": 80,
+                    "state": "uploaded",
+                    "browser_download_url": "https://github.com/shadow728270/HDRScreenshot-FrutigerAqua/releases/download/v0.3.0/Prismwake.exe.sha256",
+                },
+            ],
+        }
+        res_020 = app.parse_github_release_payload(single_payload_030, current_version="0.2.0")
+        self.assertEqual(res_020.status, "update_available")
+        self.assertEqual(res_020.latest_version, "0.3.0")
+        self.assertEqual(res_020.expected_sha256, sha)
+        res_030 = app.parse_github_release_payload(single_payload_030, current_version="0.3.0")
+        self.assertEqual(res_030.status, "up_to_date")
 
     def test_03_non_destructive_profile_sync(self) -> None:
         with tempfile.TemporaryDirectory() as td:

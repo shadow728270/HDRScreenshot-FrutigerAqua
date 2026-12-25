@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-echo Launching Prismwake v0.2.0 One-Click Windows Builder and Offline OCR Bundler...
+echo Launching Prismwake v0.3.0 One-Click Windows Builder and Offline OCR Bundler...
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0build_windows_oneclick.ps1"
 if %ERRORLEVEL% neq 0 (
     echo.

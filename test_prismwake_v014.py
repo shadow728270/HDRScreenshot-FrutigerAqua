@@ -244,8 +244,9 @@ class TestPrismwakeV014Suite(unittest.TestCase):
         ver_txt = ver_path.read_text(encoding="utf-8")
         self.assertIn("StringStruct('ProductName', 'Prismwake')", ver_txt)
         self.assertIn("StringStruct('FileDescription', 'Prismwake", ver_txt)
-        self.assertIn("StringStruct('FileVersion', '0.1.4.0')", ver_txt)
-        self.assertIn("StringStruct('ProductVersion', '0.1.4.0')", ver_txt)
+        expected_quad = f"{app.APP_VERSION}.0"
+        self.assertIn(f"StringStruct('FileVersion', '{expected_quad}')", ver_txt)
+        self.assertIn(f"StringStruct('ProductVersion', '{expected_quad}')", ver_txt)
 
     # =========================================================================
     # PART 3: CLIPBOARD EXPORT SAFETY & ANNOTATION COMPOSITING AUDIT

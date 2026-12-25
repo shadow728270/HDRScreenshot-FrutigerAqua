@@ -1,32 +1,32 @@
-Prismwake v0.2.0 (9) - Windows test build
-=========================================
+Prismwake v0.3.0 RC (HDR Studio) — Windows Release Candidate Test Build
+=======================================================================
 
-This is the COMPLETE project ZIP. You do not need Gemini's separately attached
-Prismwake.py, test files, capture/smart_modes.py, or other individual files:
-they are already included in their correct project folders.
+This is the COMPLETE Prismwake v0.3.0 RC project archive. All Python modules
+(`Prismwake.py`, `hdrstudio/`, `history/`, `capture/`, `ocr/`, `pinning/`,
+`updater/`, and `tests/`) are included in their exact project folders.
 
-WINDOWS TEST STEPS
-------------------
-1. Extract this ZIP into a new, empty folder (do not overwrite your known-good build).
-2. Exit Prismwake completely via the system tray to avoid running two versions.
-3. Double-click START_BUILD_KEEP_OPEN.cmd in the extracted project folder.
-4. If the build succeeds, launch dist\Prismwake.exe.
-5. Use the default capture hotkey Ctrl+Shift+X, then choose Region, Window,
-   Monitor, OCR or Delay from the in-capture mode HUD.
-6. Check tray Settings..., History > Storage & Privacy Settings, pinned-image
-   opacity and click-through (and its unlock pill), and cursor-hover window
-   outlining and click-to-snap window capture.
-7. In Advanced OCR, verify the backend is RapidOCR (ONNX CPU).
+WINDOWS 11 / 10 HDR BUILD & TEST STEPS
+--------------------------------------
+1. Extract this ZIP into a new, empty folder (do not overwrite your existing v0.2.0 installation).
+2. Exit any running Prismwake instance via the system tray icon before testing.
+3. Double-click `START_BUILD_KEEP_OPEN.cmd` in the extracted project folder.
+4. Once the build and self-test succeed, launch `dist\Prismwake.exe` (reports v0.3.0 / 0.3.0.0).
+5. Press the capture hotkey (`Ctrl+Shift+X`), drag a region on an HDR monitor, and test:
+   - Clicking `✦ HDR Studio`: verify the Log-Nits Luminance Histogram (`0.1..10,000` nits),
+     SDR Clipping Overlay, A/B Split wipe, Tone-Mapping sliders/spinboxes, and Presets.
+   - Clicking `Apply to Capture` in HDR Studio, then `Save`, `Quick Save`, `Save As`,
+     `Copy`, or `Pin` on the capture overlay: verify the saved/copied/pinned SDR image
+     matches the Studio preview.
+   - Exporting `Dual (PNG + EXR)` and `Dual (PNG + JXR)` from HDR Studio or `Save As`.
+6. Open `Screenshot History` from the tray menu:
+   - Verify linked HDR captures show `[HDR Source • SDR • EXR • Project]` badges on a
+     single card without duplicate entries.
+   - Click `✦ HDR Studio` to reopen a saved HDR capture with its original recipe and
+     editable annotations.
+   - Select multiple items and click `Batch Re-Export...` to test asynchronous off-thread
+     batch re-export (including built-in and user presets, progress bar, and Cancel).
+   - Click `Free HDR Source` and verify the confirmation dialog defaults to Cancel before
+     permanently removing the `.exr` source while keeping the SDR screenshot card intact.
 
-If the build fails, leave the console open and collect Prismwake-build.log
-along with Prismwake-headless-tests.stderr.log, Prismwake-qt-smoke.stderr.log
-or Prismwake-side-by-side-eval.stderr.log when applicable.
-
-IMPORTANT: This is a developmental test build. Do not publish v0.2.0 to
-GitHub yet. The current release remains v0.1.4.
-
-REVIEW NOTE: Restored known-good 2.5s / 4.5s timeout test thresholds in
-TestPart11.test_02_subprocess_timeout_enforcement_and_orphan_reaping.
-The 0.35s / 0.90s values introduced in Gemini's (9) archive can kill the
-mock child before it writes its PID on a loaded system. This changes only
-the regression test, not OCR's production timeouts or implementation.
+IMPORTANT: Do not publish or push v0.3.0 to GitHub until your manual Windows 11 HDR
+verification session is complete.

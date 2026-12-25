@@ -54,6 +54,10 @@ from .engine import (
     score_ocr_candidate,
 )
 
+os.environ.setdefault("OMP_THREAD_LIMIT", "1")
+os.environ.setdefault("OMP_NUM_THREADS", "2")
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "2")
+os.environ.setdefault("MKL_NUM_THREADS", "2")
 _BACKEND_LOGGER = logging.getLogger("Prismwake.OCR.Backends")
 
 ITALIAN_DIACRITIC_PROBES: Tuple[str, ...] = ("à", "è", "é", "ì", "ò", "ù")
@@ -302,6 +306,8 @@ def verify_rapidocr_model_directory(model_dir: Path) -> Dict[str, Any]:
 
         sess_opts = ort.SessionOptions()
         sess_opts.log_severity_level = 3
+        sess_opts.intra_op_num_threads = 2
+        sess_opts.inter_op_num_threads = 1
         det_sess = ort.InferenceSession(str(det_path), sess_options=sess_opts, providers=["CPUExecutionProvider"])
         rec_sess = ort.InferenceSession(str(rec_path), sess_options=sess_opts, providers=["CPUExecutionProvider"])
         if not det_sess.get_inputs() or not det_sess.get_outputs():
@@ -627,8 +633,15 @@ class RapidOcrBackend(OcrBackend):
             model_family=model_family,
         )
 
+    _RAPIDOCR_ENGINE_CACHE: Dict[Tuple[str, ...], Tuple[Any, str]] = {}
+
     def _get_or_create_engine(self, status: OcrBackendStatus) -> Any:
         if self._engine_instance is not None:
+            return self._engine_instance
+        cache_k = (str(status.model_dir), *tuple(status.model_files))
+        cached_pair = self._RAPIDOCR_ENGINE_CACHE.get(cache_k)
+        if cached_pair is not None:
+            self._engine_instance, self._engine_pkg_name = cached_pair
             return self._engine_instance
 
         v_meta = self._last_verified_meta or verify_rapidocr_model_directory(Path(status.model_dir))
@@ -679,6 +692,7 @@ class RapidOcrBackend(OcrBackend):
                         cls_model_path=cls_path,
                     )
                 self._engine_pkg_name = "rapidocr"
+                self._RAPIDOCR_ENGINE_CACHE[cache_k] = (self._engine_instance, self._engine_pkg_name)
                 return self._engine_instance
             except Exception:
                 from rapidocr_onnxruntime import RapidOCR as RapidOCROrt  # type: ignore
@@ -694,6 +708,7 @@ class RapidOcrBackend(OcrBackend):
                     ort_kwargs["rec_keys_path"] = str(rec_keys_path)
                 self._engine_instance = RapidOCROrt(**ort_kwargs)
                 self._engine_pkg_name = "rapidocr_onnxruntime"
+                self._RAPIDOCR_ENGINE_CACHE[cache_k] = (self._engine_instance, self._engine_pkg_name)
                 return self._engine_instance
 
     @staticmethod

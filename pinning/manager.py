@@ -68,12 +68,6 @@ WDA_EXCLUDEFROMCAPTURE: int = 0x00000011
 GWL_EXSTYLE: int = -20
 WS_EX_LAYERED: int = 0x00080000
 WS_EX_TRANSPARENT: int = 0x00000020
-SWP_NOSIZE: int = 0x0001
-SWP_NOMOVE: int = 0x0002
-SWP_NOZORDER: int = 0x0004
-SWP_NOACTIVATE: int = 0x0010
-SWP_FRAMECHANGED: int = 0x0020
-HWND_TOPMOST: int = -1
 
 
 def clamp_pin_opacity_pct(value: Any) -> int:
@@ -239,65 +233,21 @@ def apply_win32_window_capture_exclusion(hwnd: int, exclude: bool = True) -> boo
 
 
 def apply_win32_window_click_through(hwnd: int, click_through: bool = True) -> bool:
-    """Enable/disable native Win32 mouse pass-through, with a frame-style refresh.
-
-    Relying on Qt.WindowTransparentForInput *and* WS_EX_TRANSPARENT made the pin
-    difficult to recover: on Windows, recreating a Qt HWND can preserve stale
-    input-transparent state. Use just the Win32 input style for the pin instead.
-    The unlock control has its own HWND and must ALWAYS have transparency off.
+    """
+    Apply or clear Win32 `WS_EX_TRANSPARENT | WS_EX_LAYERED` extended window style on `hwnd`
+    so mouse clicks pass directly through a pinned screenshot to the underlying window.
     """
     if sys.platform != "win32" or not hwnd:
         return False
     try:
         user32 = ctypes.windll.user32
-        hwnd_arg = wintypes.HWND(int(hwnd))
-        get_style = user32.GetWindowLongPtrW if hasattr(user32, "GetWindowLongPtrW") else user32.GetWindowLongW
-        set_style = user32.SetWindowLongPtrW if hasattr(user32, "SetWindowLongPtrW") else user32.SetWindowLongW
-        # GetWindowLongPtrW returns LONG_PTR: without the correct ctypes restype a
-        # 64-bit extended style may get truncated/sign-extended unexpectedly.
-        if hasattr(user32, "GetWindowLongPtrW"):
-            get_style.argtypes = (wintypes.HWND, ctypes.c_int)
-            get_style.restype = ctypes.c_ssize_t
-            set_style.argtypes = (wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t)
-            set_style.restype = ctypes.c_ssize_t
+        cur_ex = int(user32.GetWindowLongW(wintypes.HWND(int(hwnd)), ctypes.c_int(GWL_EXSTYLE)))
+        if click_through:
+            new_ex = cur_ex | WS_EX_LAYERED | WS_EX_TRANSPARENT
         else:
-            get_style.argtypes = (wintypes.HWND, ctypes.c_int)
-            get_style.restype = ctypes.c_long
-            set_style.argtypes = (wintypes.HWND, ctypes.c_int, ctypes.c_long)
-            set_style.restype = ctypes.c_long
-        current = int(get_style(hwnd_arg, GWL_EXSTYLE))
-        desired = (current | WS_EX_LAYERED | WS_EX_TRANSPARENT) if click_through else (current & ~WS_EX_TRANSPARENT)
-        if desired != current:
-            ctypes.set_last_error(0)
-            prior = set_style(hwnd_arg, GWL_EXSTYLE, desired)
-            if prior == 0 and ctypes.get_last_error() != 0:
-                return False
-        # Windows caches portions of the style until SWP_FRAMECHANGED.
-        # Leaving it out can make unlocking a pin appear to do nothing.
-        user32.SetWindowPos.argtypes = (wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.UINT)
-        user32.SetWindowPos.restype = wintypes.BOOL
-        ok = bool(user32.SetWindowPos(
-            hwnd_arg, wintypes.HWND(0), 0, 0, 0, 0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
-        ))
-        final_style = int(get_style(hwnd_arg, GWL_EXSTYLE))
-        return ok and bool(final_style & WS_EX_TRANSPARENT) == bool(click_through)
-    except Exception:
-        return False
-
-
-def make_win32_pin_unlock_control_interactive(hwnd: int) -> bool:
-    """Ensure the unlock pill is above the pinned image and accepts input."""
-    if sys.platform != "win32" or not hwnd:
-        return False
-    try:
-        if not apply_win32_window_click_through(hwnd, False):
-            return False
-        user32 = ctypes.windll.user32
-        return bool(user32.SetWindowPos(
-            wintypes.HWND(int(hwnd)), wintypes.HWND(HWND_TOPMOST), 0, 0, 0, 0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED,
-        ))
+            new_ex = cur_ex & ~WS_EX_TRANSPARENT
+        user32.SetWindowLongW(wintypes.HWND(int(hwnd)), ctypes.c_int(GWL_EXSTYLE), ctypes.c_long(new_ex))
+        return True
     except Exception:
         return False
 
@@ -787,15 +737,11 @@ if HAS_QT:
                 | Qt.WindowType.WindowStaysOnTopHint
                 | Qt.WindowType.Tool
             )
-            # An opaque top-level HWND is much more reliable for mouse hit tests
-            # than a layered, translucent tool window over a click-through pin.
-            self.setObjectName("PinClickThroughControlPill")
-            self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, False)
-            self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, False)
+            self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
             self.setStyleSheet(
                 """
-                QWidget#PinClickThroughControlPill {
-                    background: #102b45;
+                QWidget {
+                    background: rgba(8, 34, 62, 232);
                     border: 1px solid rgba(120, 238, 255, 210);
                     border-radius: 8px;
                 }
@@ -831,17 +777,6 @@ if HAS_QT:
             lay.addWidget(self.close_btn)
 
             self.adjustSize()
-
-        def ensure_interactive(self) -> None:
-            """Restore native mouse hit testing on this INDEPENDENT top-level window."""
-            if not self.isVisible() or self.pin_window.state.is_closed:
-                return
-            self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, False)
-            self.unlock_btn.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, False)
-            self.close_btn.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, False)
-            self.raise_()
-            if sys.platform == "win32" and QGuiApplication.platformName().lower().startswith("windows"):
-                make_win32_pin_unlock_control_interactive(int(self.winId()))
 
         def sync_position(self) -> None:
             self.adjustSize()
@@ -934,14 +869,12 @@ if HAS_QT:
         def _apply_window_flags(self, *, force: bool = False) -> None:
             want_ct = bool(self.state.click_through)
             want_aot = bool(self.state.always_on_top)
-            # Qt's offscreen smoke-test plugin does not create real Win32 HWNDs.
-            native_win32 = sys.platform == "win32" and QGuiApplication.platformName().lower().startswith("windows")
-            # On Windows, click-through is a native style flip, NOT a Qt flag
-            # transition. Avoid destroying/recreating the HWND on each toggle.
-            flags_changed = (
-                force or self._applied_aot_flag != want_aot
-                or (not native_win32 and self._applied_click_through_flag != want_ct)
-            )
+            if (
+                not force
+                and self._applied_click_through_flag == want_ct
+                and self._applied_aot_flag == want_aot
+            ):
+                return
             was_vis = self.isVisible()
             self._applied_click_through_flag = want_ct
             self._applied_aot_flag = want_aot
@@ -949,36 +882,22 @@ if HAS_QT:
             flags = Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint | Qt.WindowType.Tool
             if want_aot:
                 flags |= Qt.WindowType.WindowStaysOnTopHint
-            # Qt's WindowTransparentForInput can remain in effect across native
-            # style changes on Windows. Use the reversible Win32 flag there.
-            if want_ct and not native_win32:
+            if want_ct:
                 flags |= Qt.WindowType.WindowTransparentForInput
-            if flags_changed:
-                self.setWindowFlags(flags)
-            self.setAttribute(
-                Qt.WidgetAttribute.WA_TransparentForMouseEvents,
-                want_ct if not native_win32 else False,
-            )
+            self.setWindowFlags(flags)
+            self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, want_ct)
 
-            if was_vis and flags_changed:
+            if was_vis:
                 self.show()
 
             try:
                 hwnd = int(self.winId())
-                if hwnd and native_win32:
-                    if not apply_win32_window_click_through(hwnd, want_ct):
-                        # Never leave a pin in click-through mode if Windows has
-                        # not confirmed the native style transition.
-                        if want_ct:
-                            self.state.set_click_through(False)
-                            self._applied_click_through_flag = False
-                            apply_win32_window_click_through(hwnd, False)
+                if hwnd:
+                    apply_win32_window_click_through(hwnd, want_ct)
                     if self.state.exclude_from_capture:
                         apply_win32_window_capture_exclusion(hwnd, True)
             except Exception:
-                if want_ct and native_win32:
-                    self.state.set_click_through(False)
-                    self._applied_click_through_flag = False
+                pass
 
         def _build_hover_toolbar(self) -> None:
             self.toolbar = QWidget(self)
@@ -1147,10 +1066,7 @@ if HAS_QT:
                 self.unlock_pill.sync_position()
                 if self.isVisible():
                     self.unlock_pill.show()
-                    self.unlock_pill.ensure_interactive()
-                    # Qt can recreate a native Tool HWND during show. Reassert
-                    # native input style once its event loop is idle as well.
-                    QTimer.singleShot(0, self.unlock_pill.ensure_interactive)
+                    self.unlock_pill.raise_()
                 if not self._modifier_unlock_timer.isActive():
                     self._modifier_unlock_timer.start()
             else:
@@ -1167,14 +1083,11 @@ if HAS_QT:
                 self._modifier_unlock_timer.stop()
                 return
             try:
-                if sys.platform == "win32":
-                    user32 = ctypes.windll.user32
-                    both_down = bool(user32.GetAsyncKeyState(0x12) & 0x8000) and bool(user32.GetAsyncKeyState(0x10) & 0x8000)
-                else:
-                    mods = QGuiApplication.queryKeyboardModifiers()
-                    both_down = bool(mods & Qt.KeyboardModifier.AltModifier) and bool(mods & Qt.KeyboardModifier.ShiftModifier)
-                if both_down and self.geometry().contains(QCursor.pos()):
-                    self.set_click_through(False)
+                mods = QGuiApplication.queryKeyboardModifiers()
+                if (mods & Qt.KeyboardModifier.AltModifier) and (mods & Qt.KeyboardModifier.ShiftModifier):
+                    pos = QCursor.pos()
+                    if self.geometry().contains(pos):
+                        self.set_click_through(False)
             except Exception:
                 pass
 

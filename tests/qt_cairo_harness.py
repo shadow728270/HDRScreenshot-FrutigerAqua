@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import math
 import sys
+import threading
 import time
 import types
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
@@ -36,7 +37,7 @@ class _BoundSignal:
     def __init__(self) -> None:
         self._slots: List[Callable[..., Any]] = []
 
-    def connect(self, slot: Callable[..., Any]) -> None:
+    def connect(self, slot: Callable[..., Any], *_args: Any, **_kwargs: Any) -> None:
         if slot not in self._slots:
             self._slots.append(slot)
 
@@ -106,6 +107,8 @@ class QSize:
 
 
 class QRect:
+    def __eq__(self, other):
+        return isinstance(other, QRect) and self._x == other._x and self._y == other._y and self._w == other._w and self._h == other._h
     def __init__(self, *args: Any) -> None:
         if len(args) == 0:
             self._x, self._y, self._w, self._h = 0, 0, 0, 0
@@ -169,6 +172,8 @@ class QRect:
 
 
 class QRectF:
+    def __eq__(self, other):
+        return isinstance(other, QRectF) and self._x == other._x and self._y == other._y and self._w == other._w and self._h == other._h
     def __init__(self, *args: Any) -> None:
         if len(args) == 0:
             self._x, self._y, self._w, self._h = 0.0, 0.0, 0.0, 0.0
@@ -240,9 +245,15 @@ class QRectF:
         return self._x <= px <= self._x + self._w and self._y <= py <= self._y + self._h
 
 
+class _DynamicEnumInt(int):
+    def __getattr__(self, name: str) -> "_DynamicEnumInt":
+        val = _DynamicEnumInt(abs(hash(f"{int(self)}:{name}")) % 65535 + 1)
+        return val
+
+
 class _DynamicEnumMeta(type):
-    def __getattr__(cls, name: str) -> int:
-        val = abs(hash(name)) % 65535 + 1
+    def __getattr__(cls, name: str) -> _DynamicEnumInt:
+        val = _DynamicEnumInt(abs(hash(name)) % 65535 + 1)
         setattr(cls, name, val)
         return val
 
@@ -336,6 +347,7 @@ class Qt(metaclass=_DynamicEnumMeta):
         WindowCloseButtonHint = 512
         BypassWindowManagerHint = 1024
         ToolTip = 2048
+        WindowTransparentForInput = 4096
 
     class WidgetAttribute(metaclass=_DynamicEnumMeta):
         WA_TranslucentBackground = 1
@@ -536,12 +548,20 @@ class QPainterPath:
     def closeSubpath(self) -> None:
         self.ops.append(("Z", ()))
 
-    def addRoundedRect(self, rect: Any, rx: float, ry: float) -> None:
-        r = QRectF(rect)
-        self.ops.append(("RR", (r.x(), r.y(), r.width(), r.height(), float(rx), float(ry))))
+    def addRoundedRect(self, *args: Any) -> None:
+        if len(args) >= 6:
+            r = QRectF(args[0], args[1], args[2], args[3])
+            rx, ry = float(args[4]), float(args[5])
+        else:
+            r = QRectF(args[0])
+            rx, ry = float(args[1]), float(args[2])
+        self.ops.append(("RR", (r.x(), r.y(), r.width(), r.height(), rx, ry)))
 
-    def addRect(self, rect: Any) -> None:
-        r = QRectF(rect)
+    def addRect(self, *args: Any) -> None:
+        if len(args) >= 4:
+            r = QRectF(args[0], args[1], args[2], args[3])
+        else:
+            r = QRectF(args[0])
         self.ops.append(("R", (r.x(), r.y(), r.width(), r.height())))
 
     def addEllipse(self, *args: Any) -> None:
@@ -658,12 +678,6 @@ class QPixmap:
         needed = self._h * self.bytesPerLine()
         raw = self._buf[:needed] if len(self._buf) >= needed else (self._buf + b"\x00" * (needed - len(self._buf)))
         return _MemPtr(raw)
-    def scaled(self, *args: Any) -> "QImage":
-        if isinstance(args[0], QSize):
-            tw, th = args[0].width(), args[0].height()
-        else:
-            tw, th = int(args[0]), int(args[1])
-        return QImage(b"\x20" * (max(1, tw) * max(1, th) * 4), max(1, tw), max(1, th), max(1, tw) * 4, self._fmt)
     def convertToFormat(self, fmt: int) -> "QImage":
         bpp = 3 if fmt == QImage.Format.Format_RGB888 else 4
         return QImage(b"\x20" * (max(1, self._w) * max(1, self._h) * bpp), self._w, self._h, self._w * bpp, fmt)
@@ -881,6 +895,15 @@ class QObject:
                 out.extend(ch.findChildren(cls))
         return out
     def deleteLater(self) -> None: pass
+    def setProperty(self, name: str, val: Any) -> bool:
+        props = getattr(self, "_qt_props", None)
+        if props is None:
+            props = {}
+            self._qt_props = props
+        props[str(name)] = val
+        return True
+    def property(self, name: str) -> Any:
+        return getattr(self, "_qt_props", {}).get(str(name))
 
 
 class QTimer(QObject):
@@ -893,21 +916,36 @@ class QTimer(QObject):
         self._active = False
         self.timeout = _BoundSignal()
 
-    def setInterval(self, ms: int) -> None: self._interval = int(ms)
-    def setSingleShot(self, s: bool) -> None: self._single_shot = bool(s)
-    def isActive(self) -> bool: return self._active
+    def _check_alive(self) -> None:
+        if getattr(self, "__sip_deleted__", False) or getattr(getattr(self, "_parent", None), "__sip_deleted__", False):
+            raise RuntimeError("wrapped C/C++ object of type QTimer has been deleted")
+
+    def setInterval(self, ms: int) -> None:
+        self._check_alive()
+        self._interval = int(ms)
+    def setSingleShot(self, s: bool) -> None:
+        self._check_alive()
+        self._single_shot = bool(s)
+    def isActive(self) -> bool:
+        self._check_alive()
+        return self._active
     def start(self, ms: Optional[int] = None) -> None:
+        self._check_alive()
         if ms is not None: self._interval = int(ms)
         self._active = True
         if self not in QTimer._active_timers:
             QTimer._active_timers.append(self)
     def stop(self) -> None:
+        self._check_alive()
         self._active = False
         if self in QTimer._active_timers:
             QTimer._active_timers.remove(self)
 
+    _pending_singleshots: List[Callable[[], Any]] = []
+
     @staticmethod
     def singleShot(_ms: int, cb: Callable[[], Any]) -> None:
+        QTimer._pending_singleshots.append(cb)
         try:
             cb()
         except Exception:
@@ -956,11 +994,22 @@ class QVariantAnimation(QObject):
 
 
 class QRunnable:
-    def __init__(self) -> None: pass
+    def __init__(self) -> None:
+        self._auto_delete = True
+    def setAutoDelete(self, b: bool) -> None:
+        self._auto_delete = bool(b)
+    def autoDelete(self) -> bool:
+        return self._auto_delete
 
 
 class QThreadPool:
     _inst: Optional["QThreadPool"] = None
+    def __init__(self, parent: Optional[Any] = None) -> None:
+        self._max_threads = 4
+    def setMaxThreadCount(self, n: int) -> None:
+        self._max_threads = int(n)
+    def maxThreadCount(self) -> int:
+        return self._max_threads
     @classmethod
     def globalInstance(cls) -> "QThreadPool":
         if cls._inst is None:
@@ -968,7 +1017,9 @@ class QThreadPool:
         return cls._inst
     def start(self, runnable: Any) -> None:
         if hasattr(runnable, "run"):
-            runnable.run()
+            t = threading.Thread(target=runnable.run, daemon=True)
+            t.start()
+            t.join(timeout=5.0)
 
 
 class QCursor:
@@ -998,10 +1049,16 @@ class QApplication(QObject):
     _instance: Optional["QApplication"] = None
     _clipboard = _Clipboard()
     _dirty_widgets: Dict[int, Tuple["QWidget", QRect]] = {}
+    _active_modal: Optional[Any] = None
 
     def __init__(self, _argv: Any = None) -> None:
         super().__init__(None)
+        self.aboutToQuit = _BoundSignal()
         QApplication._instance = self
+
+    @classmethod
+    def activeModalWidget(cls) -> Optional[Any]:
+        return cls._active_modal
 
     @classmethod
     def instance(cls) -> Optional["QApplication"]:
@@ -1057,7 +1114,7 @@ class QWidget(QObject):
         super().__init__(parent)
         self._rect = QRect(0, 0, 640, 480)
         self._min_size = QSize(0, 0)
-        self._visible = False
+        self._visible = (parent is not None)
         self._enabled = True
         self._style = ""
         self._tooltip = ""
@@ -1071,8 +1128,43 @@ class QWidget(QObject):
     def font(self) -> QFont: return getattr(self, "_font", QFont())
     def setFont(self, f: QFont) -> None: self._font = f
     def fontMetrics(self) -> QFontMetrics: return QFontMetrics(self.font())
-    def sizeHint(self) -> QSize: return QSize(max(60, self._rect.width()), max(30, self._rect.height()))
-    def adjustSize(self) -> None: pass
+    def sizeHint(self) -> QSize:
+        if getattr(self, "_layout", None) is not None and hasattr(self._layout, "sizeHint"):
+            sh = self._layout.sizeHint()
+            if sh.width() > 0 and sh.height() > 0:
+                return sh
+        fw = getattr(self, "_fixed_w", None)
+        fh = getattr(self, "_fixed_h", None)
+        mw = getattr(self, "_min_w", 0) or 0
+        mh = getattr(self, "_min_h", 0) or 0
+        if isinstance(self, QPushButton):
+            fm = QFontMetrics(self.font())
+            tw = fm.horizontalAdvance(self.text()) + 24
+            w = fw if fw is not None else max(mw, tw, 30)
+            h = fh if fh is not None else max(mh, 30)
+            return QSize(int(w), int(h))
+        if isinstance(self, QLabel):
+            fm = QFontMetrics(self.font())
+            tw = fm.horizontalAdvance(self.text()) + 8
+            w = fw if fw is not None else max(mw, tw, 16)
+            h = fh if fh is not None else max(mh, 22)
+            return QSize(int(w), int(h))
+        if isinstance(self, QSlider):
+            w = fw if fw is not None else max(mw, 100)
+            h = fh if fh is not None else max(mh, 24)
+            return QSize(int(w), int(h))
+        w = fw if fw is not None else max(mw, self._rect.width(), 32)
+        h = fh if fh is not None else max(mh, self._rect.height(), 24)
+        return QSize(int(w), int(h))
+
+    def adjustSize(self) -> None:
+        if getattr(self, "_layout", None) is not None and hasattr(self._layout, "activate"):
+            self._layout.activate()
+        sh = self.sizeHint()
+        if sh.width() > 0 and sh.height() > 0:
+            self.resize(sh.width(), sh.height())
+            if getattr(self, "_layout", None) is not None and hasattr(self._layout, "activate"):
+                self._layout.activate()
     def updateGeometry(self) -> None: pass
     def setObjectName(self, n: str) -> None: self._obj_name = str(n)
     def objectName(self) -> str: return getattr(self, "_obj_name", "")
@@ -1112,44 +1204,95 @@ class QWidget(QObject):
             self._rect = QRect(self._rect.x(), self._rect.y(), max(self._rect.width(), self._min_size.width()), max(self._rect.height(), self._min_size.height()))
     def setMinimumWidth(self, w: int) -> None: self.setMinimumSize(w, self._min_size.height())
     def setMinimumHeight(self, h: int) -> None: self.setMinimumSize(self._min_size.width(), h)
+    def minimumWidth(self) -> int: return self._min_size.width()
+    def minimumHeight(self) -> int: return self._min_size.height()
+    def setMaximumSize(self, *_args: Any) -> None: pass
+    def setMaximumWidth(self, _w: int) -> None: pass
+    def setMaximumHeight(self, _h: int) -> None: pass
+    def frameGeometry(self) -> QRect: return QRect(self._rect)
     def setFixedWidth(self, w: int) -> None: self.resize(w, self.height())
     def setFixedHeight(self, h: int) -> None: self.resize(self.width(), h)
     def setFixedSize(self, *args: Any) -> None: self.resize(*args)
-    def setWindowTitle(self, _t: str) -> None: pass
-    def setWindowFlags(self, _f: Any) -> None: pass
-    def windowFlags(self) -> int: return 0
-    def setAttribute(self, _a: Any, _on: bool = True) -> None: pass
+    def setWindowTitle(self, t: str) -> None: self._win_title = str(t)
+    def windowTitle(self) -> str: return getattr(self, "_win_title", "")
+    def setWindowFlags(self, f: Any) -> None: self._win_flags = int(f)
+    def windowFlags(self) -> int: return getattr(self, "_win_flags", 0)
+    def setWindowModality(self, m: Any) -> None: self._win_modality = int(m)
+    def windowModality(self) -> int: return getattr(self, "_win_modality", 0)
+    def setWindowOpacity(self, op: float) -> None: self._win_opacity = float(op)
+    def windowOpacity(self) -> float: return getattr(self, "_win_opacity", 1.0)
+    def setAttribute(self, a: Any, on: bool = True) -> None:
+        attrs = getattr(self, "_win_attrs", None)
+        if attrs is None:
+            attrs = {}
+            self._win_attrs = attrs
+        attrs[int(a)] = bool(on)
+    def testAttribute(self, a: Any) -> bool:
+        return bool(getattr(self, "_win_attrs", {}).get(int(a), False))
+    def parentWidget(self) -> Optional[Any]:
+        return self._parent
     def setMouseTracking(self, _b: bool) -> None: pass
     def setCursor(self, _c: Any) -> None: pass
     def unsetCursor(self) -> None: pass
+    def setAccessibleName(self, name: str) -> None:
+        self._accessible_name = str(name)
+
+    def accessibleName(self) -> str:
+        return str(getattr(self, "_accessible_name", ""))
+
+    def setAccessibleDescription(self, desc: str) -> None:
+        self._accessible_desc = str(desc)
+
+    def accessibleDescription(self) -> str:
+        return str(getattr(self, "_accessible_desc", ""))
+
     def setToolTip(self, t: str) -> None: self._tooltip = str(t)
     def toolTip(self) -> str: return self._tooltip
     def setStyleSheet(self, s: str) -> None: self._style = str(s)
     def styleSheet(self) -> str: return self._style
     def setFocusPolicy(self, _p: Any) -> None: pass
     def setFocus(self) -> None: pass
+    @staticmethod
+    def setTabOrder(_a: Any, _b: Any) -> None: pass
     def setSizePolicy(self, *_args: Any) -> None: pass
     def setContentsMargins(self, *_args: Any) -> None: pass
     def setGraphicsEffect(self, _e: Any) -> None: pass
     def setContextMenuPolicy(self, _p: Any) -> None: pass
     def mapToGlobal(self, pt: QPoint) -> QPoint: return pt
-    def isVisible(self) -> bool: return self._visible
+    def isVisible(self) -> bool:
+        if not self._visible:
+            return False
+        p = self._parent
+        while p is not None:
+            if hasattr(p, "_visible") and not p._visible:
+                return False
+            p = getattr(p, "_parent", None)
+        return True
     def isMinimized(self) -> bool: return False
     def setVisible(self, v: bool) -> None: self._visible = bool(v)
     def isEnabled(self) -> bool: return self._enabled
     def setEnabled(self, e: bool) -> None: self._enabled = bool(e)
     def show(self) -> None:
+        self._explicit_hidden = False
         self._visible = True
         if hasattr(self, "showEvent") and type(self).showEvent is not QWidget.showEvent:
             self.showEvent(QEvent())
     def hide(self) -> None:
+        self._explicit_hidden = True
         self._visible = False
         if hasattr(self, "hideEvent") and type(self).hideEvent is not QWidget.hideEvent:
             self.hideEvent(QEvent())
+    def _purge_dirty_tree(self) -> None:
+        QApplication._dirty_widgets.pop(id(self), None)
+        for ch in list(getattr(self, "_children", ())):
+            if hasattr(ch, "_purge_dirty_tree"):
+                ch._purge_dirty_tree()
+
     def close(self) -> None:
         self._visible = False
         if hasattr(self, "closeEvent") and type(self).closeEvent is not QWidget.closeEvent:
             self.closeEvent(QEvent())
+        self._purge_dirty_tree()
     def raise_(self) -> None: pass
     def activateWindow(self) -> None: pass
     def showEvent(self, _ev: Any) -> None: pass
@@ -1180,15 +1323,34 @@ class QWidget(QObject):
 
 class QDialog(QWidget):
     def exec(self) -> int: return 1
-    def accept(self) -> None: self.close()
-    def reject(self) -> None: self.close()
+    def accept(self) -> None:
+        self.hide()
+    def reject(self) -> None:
+        self.hide()
+    def close(self) -> bool:
+        self.closeEvent(QEvent())
+        self._visible = False
+        return not self.isVisible()
+    def closeEvent(self, event: Any) -> None:
+        if self.isVisible():
+            self.reject()
+        if hasattr(event, "accept"):
+            event.accept()
+        self._visible = False
 
 
 class QFrame(QWidget):
-    class Shape:
+    class Shape(metaclass=_DynamicEnumMeta):
         NoFrame = 0
         StyledPanel = 1
+        HLine = 4
+        VLine = 5
+    class Shadow(metaclass=_DynamicEnumMeta):
+        Plain = 16
+        Raised = 32
+        Sunken = 48
     def setFrameShape(self, _s: Any) -> None: pass
+    def setFrameShadow(self, _s: Any) -> None: pass
 
 
 class QLabel(QWidget):
@@ -1254,9 +1416,13 @@ class QCheckBox(QPushButton):
 
 
 class QLineEdit(QWidget):
-    def __init__(self, parent: Optional[Any] = None) -> None:
-        super().__init__(parent)
-        self._text = ""
+    def __init__(self, text_or_parent: Any = "", parent: Optional[Any] = None) -> None:
+        if isinstance(text_or_parent, str):
+            super().__init__(parent)
+            self._text = text_or_parent
+        else:
+            super().__init__(text_or_parent)
+            self._text = ""
         self.textChanged = _BoundSignal()
     def text(self) -> str: return self._text
     def setText(self, t: str) -> None:
@@ -1264,14 +1430,37 @@ class QLineEdit(QWidget):
         if not self.signalsBlocked():
             self.textChanged.emit(self._text)
     def setPlaceholderText(self, _p: str) -> None: pass
+    def setReadOnly(self, _b: bool) -> None: pass
+    def setClearButtonEnabled(self, _b: bool) -> None: pass
+    def setMaxLength(self, _n: int) -> None: pass
 
 
 class QPlainTextEdit(QWidget):
     def __init__(self, parent: Optional[Any] = None) -> None:
         super().__init__(parent)
         self._text = ""
+        self._cursor = QTextCursor(self)
+        self.textChanged = _BoundSignal()
+        self.selectionChanged = _BoundSignal()
     def toPlainText(self) -> str: return self._text
-    def setPlainText(self, t: str) -> None: self._text = str(t)
+    def setPlainText(self, t: str) -> None:
+        self._text = str(t)
+        if not self.signalsBlocked():
+            self.textChanged.emit()
+    def selectAll(self) -> None:
+        self._cursor.setPosition(0, 0)
+        self._cursor.setPosition(len(self._text), 1)
+        if not self.signalsBlocked():
+            self.selectionChanged.emit()
+    def textCursor(self) -> QTextCursor:
+        return self._cursor
+    def setTextCursor(self, c: QTextCursor) -> None:
+        self._cursor = c
+        if not self.signalsBlocked():
+            self.selectionChanged.emit()
+    def clear(self) -> None: self._text = ""
+    def appendPlainText(self, line: str) -> None:
+        self._text = (self._text + "\n" + str(line)) if self._text else str(line)
     def setReadOnly(self, _b: bool) -> None: pass
     def setPlaceholderText(self, _p: str) -> None: pass
 
@@ -1281,11 +1470,32 @@ class QTextEdit(QPlainTextEdit):
 
 
 class QComboBox(QWidget):
+    class SizeAdjustPolicy(metaclass=_DynamicEnumMeta):
+        AdjustToContents = 0
+        AdjustToMinimumContentsLengthWithIcon = 1
+    def setMinimumContentsLength(self, _n: int) -> None: pass
+    def setSizeAdjustPolicy(self, _p: Any) -> None: pass
+    def setMaxVisibleItems(self, _n: int) -> None: pass
     def __init__(self, parent: Optional[Any] = None) -> None:
         super().__init__(parent)
         self._items: List[Tuple[str, Any]] = []
         self._idx = 0
         self.currentIndexChanged = _BoundSignal()
+        self.activated = _BoundSignal()
+        self.currentTextChanged = _BoundSignal()
+    def clear(self) -> None:
+        self._items.clear()
+        self._idx = 0
+    def count(self) -> int:
+        return len(self._items)
+    def itemText(self, i: int) -> str:
+        return self._items[i][0]
+    def itemData(self, i: int, _role: Any = None) -> Any:
+        return self._items[i][1]
+    def setItemData(self, i: int, val: Any, _role: Any = None) -> None:
+        pass
+    def model(self) -> Any:
+        return None
     def addItem(self, label: str, user_data: Any = None) -> None:
         self._items.append((str(label), user_data))
     def addItems(self, labels: Sequence[str]) -> None:
@@ -1317,6 +1527,7 @@ class QListWidgetItem:
         self._selected = False
         self._size_hint = QSize(218, 182)
         self._icon: Optional[QIcon] = None
+        self._owner_list: Optional["QListWidget"] = None
     def text(self) -> str: return self._text
     def setText(self, t: str) -> None:
         self._text = str(t)
@@ -1326,7 +1537,11 @@ class QListWidgetItem:
     def setIcon(self, ic: QIcon) -> None: self._icon = ic
     def setSizeHint(self, sz: QSize) -> None: self._size_hint = sz
     def isSelected(self) -> bool: return self._selected
-    def setSelected(self, b: bool) -> None: self._selected = bool(b)
+    def setSelected(self, b: bool) -> None:
+        new_b = bool(b)
+        self._selected = new_b
+        if self._owner_list is not None:
+            self._owner_list._on_item_selected_changed(self, new_b)
 
 
 class _ScrollBar(QObject):
@@ -1373,6 +1588,8 @@ class QListWidget(QAbstractItemView):
     def __init__(self, parent: Optional[Any] = None) -> None:
         super().__init__(parent)
         self._items: List[QListWidgetItem] = []
+        self._selection_order: List[QListWidgetItem] = []
+        self._selection_mode: int = QAbstractItemView.SelectionMode.SingleSelection
         self._current_row = -1
         self._viewport = QWidget(self)
         self._viewport.resize(560, 620)
@@ -1383,6 +1600,19 @@ class QListWidget(QAbstractItemView):
         self.currentRowChanged = _BoundSignal()
         self.customContextMenuRequested = _BoundSignal()
 
+    def _on_item_selected_changed(self, it: QListWidgetItem, selected: bool) -> None:
+        if selected:
+            if self._selection_mode == QAbstractItemView.SelectionMode.SingleSelection:
+                for other in list(self._selection_order):
+                    if other is not it:
+                        other._selected = False
+                self._selection_order = [it]
+            elif it not in self._selection_order:
+                self._selection_order.append(it)
+        else:
+            if it in self._selection_order:
+                self._selection_order.remove(it)
+
     def viewport(self) -> QWidget: return self._viewport
     def verticalScrollBar(self) -> _ScrollBar: return self._sb
     def setItemDelegate(self, d: Any) -> None: self._delegate = d
@@ -1392,16 +1622,35 @@ class QListWidget(QAbstractItemView):
     def setGridSize(self, _s: QSize) -> None: pass
     def setResizeMode(self, _m: int) -> None: pass
     def setMovement(self, _m: int) -> None: pass
-    def setSelectionMode(self, _m: int) -> None: pass
+    def setSelectionMode(self, m: int) -> None: self._selection_mode = int(m)
+    def selectionMode(self) -> int: return self._selection_mode
     def setUniformItemSizes(self, _b: bool) -> None: pass
     def setWordWrap(self, _b: bool) -> None: pass
     def count(self) -> int: return len(self._items)
     def clear(self) -> None:
+        for it in self._items:
+            it._owner_list = None
         self._items.clear()
+        self._selection_order.clear()
         self._current_row = -1
+    def clearSelection(self) -> None:
+        changed = bool(self._selection_order)
+        for it in self._items:
+            it._selected = False
+        self._selection_order.clear()
+        if changed and not self.signalsBlocked():
+            self.itemSelectionChanged.emit()
+    def selectAll(self) -> None:
+        for it in self._items:
+            it.setSelected(True)
+        if not self.signalsBlocked():
+            self.itemSelectionChanged.emit()
     def addItem(self, it: Any) -> None:
         if isinstance(it, str):
             it = QListWidgetItem(it)
+        it._owner_list = self
+        if it._selected and it not in self._selection_order:
+            self._selection_order.append(it)
         self._items.append(it)
     def item(self, row: int) -> Optional[QListWidgetItem]:
         return self._items[row] if 0 <= row < len(self._items) else None
@@ -1409,19 +1658,20 @@ class QListWidget(QAbstractItemView):
     def currentItem(self) -> Optional[QListWidgetItem]:
         return self.item(self._current_row)
     def setCurrentRow(self, row: int) -> None:
-        for idx, it in enumerate(self._items):
-            it.setSelected(idx == row)
-        self._current_row = int(row)
+        r = int(row)
+        if self._selection_mode == QAbstractItemView.SelectionMode.SingleSelection:
+            for idx, it in enumerate(self._items):
+                it.setSelected(idx == r)
+        elif 0 <= r < len(self._items):
+            # In Qt QListWidget with ExtendedSelection, setCurrentRow(r) uses QItemSelectionModel::SelectCurrent
+            # which selects the current index without clearing multi-selection when items were explicitly selected.
+            self._items[r].setSelected(True)
+        self._current_row = r
         if not self.signalsBlocked():
             self.currentRowChanged.emit(self._current_row)
             self.itemSelectionChanged.emit()
-    def clearSelection(self) -> None:
-        for it in self._items:
-            it.setSelected(False)
-        if not self.signalsBlocked():
-            self.itemSelectionChanged.emit()
     def selectedItems(self) -> List[QListWidgetItem]:
-        return [it for it in self._items if it.isSelected()]
+        return [it for it in self._selection_order if it in self._items and it.isSelected()]
     def indexAt(self, _pos: QPoint) -> _ModelIndex:
         return _ModelIndex(0, self.item(0))
     def visualItemRect(self, it: QListWidgetItem) -> QRect:
@@ -1444,28 +1694,145 @@ class QSplitter(QWidget):
         super().__init__(parent)
     def setHandleWidth(self, _w: int) -> None: pass
     def setChildrenCollapsible(self, _b: bool) -> None: pass
-    def addWidget(self, _w: QWidget) -> None: pass
+    def addWidget(self, w: QWidget) -> None:
+        if isinstance(w, QWidget):
+            w._parent = self
+            if w not in self._children:
+                self._children.append(w)
+            w._visible = True
     def setSizes(self, _s: Sequence[int]) -> None: pass
+    def setStretchFactor(self, _idx: int, _f: int) -> None: pass
+    def setOrientation(self, _o: Any) -> None: pass
 
 
 class _BoxLayout:
+    _is_horizontal: bool = False
+
     def __init__(self, parent: Optional[Any] = None) -> None:
-        if parent is not None: parent._layout = self
-    def activate(self) -> None: pass
+        self._parent_widget = parent
+        self._items: List[Tuple[str, Any]] = []
+        self._margins: Tuple[int, int, int, int] = (6, 6, 6, 6)
+        self._spacing: int = 6
+        if parent is not None:
+            parent._layout = self
+
     def invalidate(self) -> None: pass
-    def setContentsMargins(self, *_args: Any) -> None: pass
-    def setSpacing(self, _s: int) -> None: pass
-    def addWidget(self, *_args: Any) -> None: pass
-    def addLayout(self, *_args: Any) -> None: pass
-    def addSpacing(self, _s: int) -> None: pass
-    def addStretch(self, _s: int = 0) -> None: pass
+
+    def setContentsMargins(self, *args: Any) -> None:
+        if len(args) == 4:
+            self._margins = (int(args[0]), int(args[1]), int(args[2]), int(args[3]))
+
+    def setSpacing(self, s: int) -> None:
+        self._spacing = max(0, int(s))
+
+    def addWidget(self, w: Any, *_args: Any) -> None:
+        if isinstance(w, QWidget) and w._parent is None and self._parent_widget is not None:
+            w._parent = self._parent_widget
+            self._parent_widget._children.append(w)
+        self._items.append(("widget", w))
+
+    def addLayout(self, lay: Any, *_args: Any) -> None:
+        self._items.append(("layout", lay))
+
+    def addSpacing(self, s: int) -> None:
+        self._items.append(("spacing", max(0, int(s))))
+
+    def addStretch(self, _s: int = 0) -> None:
+        self._items.append(("stretch", 0))
+
+    def _item_visible(self, kind: str, obj: Any) -> bool:
+        if kind == "widget":
+            return bool(getattr(obj, "_visible", True))
+        if kind == "layout":
+            return any(obj._item_visible(k, o) for k, o in getattr(obj, "_items", []))
+        return kind == "spacing"
+
+    def sizeHint(self) -> QSize:
+        l, t, r, b = self._margins
+        vis_sizes: List[QSize] = []
+        for kind, obj in self._items:
+            if not self._item_visible(kind, obj):
+                continue
+            if kind == "widget":
+                vis_sizes.append(obj.sizeHint())
+            elif kind == "layout":
+                vis_sizes.append(obj.sizeHint())
+            elif kind == "spacing":
+                vis_sizes.append(QSize(obj, 0) if self._is_horizontal else QSize(0, obj))
+        if not vis_sizes:
+            return QSize(l + r, t + b)
+        if self._is_horizontal:
+            total_w = sum(s.width() for s in vis_sizes) + self._spacing * max(0, len(vis_sizes) - 1)
+            max_h = max(s.height() for s in vis_sizes)
+            return QSize(l + total_w + r, t + max_h + b)
+        max_w = max(s.width() for s in vis_sizes)
+        total_h = sum(s.height() for s in vis_sizes) + self._spacing * max(0, len(vis_sizes) - 1)
+        return QSize(l + max_w + r, t + total_h + b)
+
+    def _layout_in_rect(self, ox: int, oy: int, avail_w: int, avail_h: int) -> None:
+        l, t, r, b = self._margins
+        x = ox + l
+        y = oy + t
+        inner_h = max(1, avail_h - t - b)
+        inner_w = max(1, avail_w - l - r)
+        for kind, obj in self._items:
+            if not self._item_visible(kind, obj):
+                continue
+            if kind == "spacing":
+                if self._is_horizontal:
+                    x += int(obj) + self._spacing
+                else:
+                    y += int(obj) + self._spacing
+                continue
+            sh = obj.sizeHint()
+            if self._is_horizontal:
+                w = sh.width()
+                h = min(sh.height(), inner_h) if sh.height() > 0 else inner_h
+                cy = y + max(0, (inner_h - h) // 2)
+                if kind == "widget":
+                    obj.setGeometry(x, cy, w, h)
+                elif kind == "layout":
+                    obj._layout_in_rect(x, cy, w, h)
+                x += w + self._spacing
+            else:
+                w = min(sh.width(), inner_w) if kind == "widget" else inner_w
+                h = sh.height()
+                if kind == "widget":
+                    obj.setGeometry(x, y, max(w, sh.width()), h)
+                elif kind == "layout":
+                    obj._layout_in_rect(x, y, inner_w, h)
+                y += h + self._spacing
+
+    def activate(self) -> None:
+        if self._parent_widget is not None:
+            pw = self._parent_widget.width()
+            ph = self._parent_widget.height()
+            self._layout_in_rect(0, 0, pw, ph)
 
 
-class QVBoxLayout(_BoxLayout): pass
-class QHBoxLayout(_BoxLayout): pass
-class QGridLayout(_BoxLayout): pass
+class QVBoxLayout(_BoxLayout):
+    _is_horizontal = False
+
+
+class QHBoxLayout(_BoxLayout):
+    _is_horizontal = True
+class QGridLayout(_BoxLayout):
+    def setHorizontalSpacing(self, _s: int) -> None: pass
+    def setVerticalSpacing(self, _s: int) -> None: pass
+    def setColumnStretch(self, _c: int, _s: int) -> None: pass
+    def setRowStretch(self, _r: int, _s: int) -> None: pass
+    def setColumnMinimumWidth(self, _c: int, _w: int) -> None: pass
+
 class QFormLayout(_BoxLayout):
-    def addRow(self, *_args: Any) -> None: pass
+    def setHorizontalSpacing(self, _s: int) -> None: pass
+    def setVerticalSpacing(self, _s: int) -> None: pass
+    def setFieldGrowthPolicy(self, _p: Any) -> None: pass
+    def setLabelAlignment(self, _a: Any) -> None: pass
+    def addRow(self, *_args: Any) -> None:
+        for a in _args:
+            if isinstance(a, QWidget) and a._parent is None and self._parent_widget is not None:
+                a._parent = self._parent_widget
+                self._parent_widget._children.append(a)
 
 
 class QStyle:
@@ -1490,57 +1857,142 @@ class QGraphicsDropShadowEffect(QObject):
 class QSlider(QWidget):
     class TickPosition(metaclass=_DynamicEnumMeta):
         NoTicks = 0
-    def __init__(self, *_args: Any) -> None:
-        super().__init__(None)
-        self._val = 0
-        self._min = 0
-        self._max = 100
+    def __init__(self, *args: Any) -> None:
+        parent = next((a for a in args if isinstance(a, QWidget)), None)
+        super().__init__(parent)
+        self._val: Any = 0
+        self._min: Any = 0
+        self._max: Any = 100
         self.valueChanged = _BoundSignal()
         self.sliderReleased = _BoundSignal()
         self.sliderPressed = _BoundSignal()
         self.sliderMoved = _BoundSignal()
-    def minimum(self) -> int: return self._min
-    def maximum(self) -> int: return self._max
+    def minimum(self) -> Any: return self._min
+    def maximum(self) -> Any: return self._max
+    def isSliderDown(self) -> bool: return False
     def setPageStep(self, _s: int) -> None: pass
     def setSingleStep(self, _s: Any) -> None: pass
-    def setRange(self, _a: int, _b: int) -> None: pass
-    def setMinimum(self, _a: int) -> None: pass
-    def setMaximum(self, _b: int) -> None: pass
-    def setValue(self, v: int) -> None:
-        changed = (int(v) != self._val)
-        self._val = int(v)
+    def setRange(self, a: Any, b: Any) -> None:
+        self._min, self._max = a, b
+    def setMinimum(self, a: Any) -> None: self._min = a
+    def setMaximum(self, b: Any) -> None: self._max = b
+    def setValue(self, v: Any) -> None:
+        nv = int(v)
+        changed = (nv != self._val)
+        self._val = nv
         if changed and not self.signalsBlocked():
             self.valueChanged.emit(self._val)
-    def value(self) -> int: return self._val
+    def value(self) -> Any: return self._val
     def setTickPosition(self, _p: Any) -> None: pass
 
 
 class QSpinBox(QSlider):
     def setSuffix(self, _s: str) -> None: pass
+    def setSpecialValueText(self, _s: str) -> None: pass
+    def setPrefix(self, _s: str) -> None: pass
+    def setKeyboardTracking(self, _b: bool) -> None: pass
 class QDoubleSpinBox(QSpinBox):
     def setSingleStep(self, _s: float) -> None: pass
     def setDecimals(self, _d: int) -> None: pass
-class QProgressBar(QWidget): pass
-class QScrollArea(QWidget):
+    def setValue(self, v: Any) -> None:
+        nv = float(v)
+        changed = (abs(nv - float(self._val)) > 1e-9)
+        self._val = nv
+        if changed and not self.signalsBlocked():
+            self.valueChanged.emit(self._val)
+    def value(self) -> float: return float(self._val)
+class QSizeGrip(QWidget):
+    def __init__(self, parent: Optional[Any] = None) -> None:
+        super().__init__(parent)
+
+
+class QProgressBar(QWidget):
+    def __init__(self, parent: Optional[Any] = None) -> None:
+        super().__init__(parent)
+        self._min = 0
+        self._max = 100
+        self._val = 0
+    def setRange(self, mn: int, mx: int) -> None:
+        self._min, self._max = int(mn), int(mx)
+    def setValue(self, v: int) -> None:
+        self._val = int(v)
+    def value(self) -> int:
+        return self._val
+    def maximum(self) -> int:
+        return self._max
+class QScrollArea(QFrame):
+    def __init__(self, parent: Optional[Any] = None) -> None:
+        super().__init__(parent)
+        self._vp = QWidget(self)
+        self._vsb = _ScrollBar()
+        self._hsb = _ScrollBar()
+    def viewport(self) -> QWidget: return self._vp
+    def verticalScrollBar(self) -> _ScrollBar: return self._vsb
+    def horizontalScrollBar(self) -> _ScrollBar: return self._hsb
+    def setHorizontalScrollBarPolicy(self, _p: Any) -> None: pass
+    def setVerticalScrollBarPolicy(self, _p: Any) -> None: pass
     def setWidgetResizable(self, _b: bool) -> None: pass
-    def setWidget(self, _w: QWidget) -> None: pass
+    def setWidget(self, w: QWidget) -> None:
+        self._widget = w
+        if isinstance(w, QWidget):
+            w._parent = self
+            if w not in self._children:
+                self._children.append(w)
+            w._visible = True
+    def ensureWidgetVisible(self, *_args: Any) -> None: pass
 class QSizePolicy:
     class Policy:
         Fixed = 0
         Expanding = 1
         Preferred = 2
+        Minimum = 3
+        Maximum = 4
 class QKeySequence:
-    def __init__(self, s: Any = "") -> None: self.seq = str(s)
-class QKeySequenceEdit(QWidget): pass
+    class StandardKey(metaclass=_DynamicEnumMeta):
+        Copy = 1
+        Save = 2
+        Close = 3
+    class SequenceFormat(metaclass=_DynamicEnumMeta):
+        PortableText = 0
+        NativeText = 1
+    def __init__(self, s: Any = "") -> None:
+        self.seq = s.seq if isinstance(s, QKeySequence) else str(s or "")
+    def toString(self, _fmt: Any = 0) -> str:
+        return self.seq
+class QKeySequenceEdit(QWidget):
+    def __init__(self, seq_or_parent: Any = None, parent: Optional[Any] = None) -> None:
+        if isinstance(seq_or_parent, QWidget):
+            super().__init__(seq_or_parent)
+            self._ks = QKeySequence("")
+        else:
+            super().__init__(parent)
+            self._ks = QKeySequence(seq_or_parent or "")
+        self.keySequenceChanged = _BoundSignal()
+    def setKeySequence(self, ks: Any) -> None:
+        self._ks = QKeySequence(ks)
+        if not self.signalsBlocked():
+            self.keySequenceChanged.emit(self._ks)
+    def keySequence(self) -> QKeySequence:
+        return self._ks
 class QShortcut(QObject):
-    def __init__(self, _seq: Any, parent: Optional[Any] = None) -> None:
+    def __init__(self, _seq: Any = None, parent: Optional[Any] = None) -> None:
         super().__init__(parent)
         self.activated = _BoundSignal()
+    def setKey(self, _k: Any) -> None: pass
+    def setEnabled(self, _b: bool) -> None: pass
+    def setContext(self, _c: Any) -> None: pass
 class QAction(QObject):
     def __init__(self, text: str = "", parent: Optional[Any] = None) -> None:
         super().__init__(parent)
         self._text = text
+        self._checkable = False
+        self._checked = False
         self.triggered = _BoundSignal()
+    def setCheckable(self, b: bool) -> None: self._checkable = bool(b)
+    def setChecked(self, b: bool) -> None: self._checked = bool(b)
+    def isChecked(self) -> bool: return self._checked
+    def text(self) -> str: return self._text
+    def setText(self, t: str) -> None: self._text = str(t)
 class QMenu(QWidget):
     def addAction(self, text: str, cb: Optional[Callable[[], Any]] = None) -> QAction:
         act = QAction(text, self)
@@ -1548,11 +2000,61 @@ class QMenu(QWidget):
         return act
     def addSeparator(self) -> None: pass
     def exec(self, *_args: Any) -> None: pass
-class QMessageBox:
-    class StandardButton:
+class QMessageBox(QDialog):
+    class Icon(metaclass=_DynamicEnumMeta):
+        NoIcon = 0
+        Information = 1
+        Warning = 2
+        Critical = 3
+        Question = 4
+    class ButtonRole(metaclass=_DynamicEnumMeta):
+        AcceptRole = 0
+        RejectRole = 1
+        DestructiveRole = 2
+        ActionRole = 3
+    class StandardButton(metaclass=_DynamicEnumMeta):
         Yes = 1
         No = 2
         Ok = 4
+        Cancel = 8
+        Retry = 16
+    def __init__(self, parent: Optional[Any] = None) -> None:
+        super().__init__(parent)
+        self._text = ""
+        self._info_text = ""
+        self._btns: List[QPushButton] = []
+        self._def_btn: Optional[QPushButton] = None
+        self._esc_btn: Optional[QPushButton] = None
+        self._clicked_btn: Optional[QPushButton] = None
+    def setIcon(self, _ic: Any) -> None: pass
+    def setText(self, t: str) -> None: self._text = str(t)
+    def text(self) -> str: return self._text
+    def setInformativeText(self, t: str) -> None: self._info_text = str(t)
+    def informativeText(self) -> str: return self._info_text
+    def addButton(self, text: str, _role: Any = 0) -> QPushButton:
+        b = QPushButton(str(text), self)
+        def _on_c(_checked: bool = False, btn: QPushButton = b) -> None:
+            self._clicked_btn = btn
+            self.close()
+        b.clicked.connect(_on_c)
+        self._btns.append(b)
+        return b
+    def buttons(self) -> List[QPushButton]: return list(self._btns)
+    def setDefaultButton(self, b: QPushButton) -> None: self._def_btn = b
+    def defaultButton(self) -> Optional[QPushButton]: return self._def_btn
+    def setEscapeButton(self, b: QPushButton) -> None: self._esc_btn = b
+    def clickedButton(self) -> Optional[QPushButton]: return self._clicked_btn
+    def exec(self) -> int:
+        self._clicked_btn = None
+        QApplication._active_modal = self
+        try:
+            for cb in list(QTimer._pending_singleshots):
+                cb()
+            QTimer._pending_singleshots.clear()
+        finally:
+            if QApplication._active_modal is self:
+                QApplication._active_modal = None
+        return 1
     @staticmethod
     def warning(*_args: Any) -> int: return 4
     @staticmethod
@@ -1583,6 +2085,72 @@ class QSystemTrayIcon(QObject):
     def hide(self) -> None: pass
 
 
+
+class QTextCursor:
+    class MoveOperation:
+        Start = 0
+        End = 1
+        StartOfLine = 2
+        EndOfLine = 3
+    class MoveMode:
+        MoveAnchor = 0
+        KeepAnchor = 1
+    def __init__(self, doc_or_edit: Any = None) -> None:
+        self._edit = doc_or_edit
+        self._pos = 0
+        self._anchor = 0
+    def setPosition(self, pos: int, mode: int = 0) -> None:
+        self._pos = int(pos)
+        if mode == 0:
+            self._anchor = self._pos
+    def movePosition(self, op: int, mode: int = 0, n: int = 1) -> bool:
+        return True
+    def position(self) -> int:
+        return self._pos
+    def anchor(self) -> int:
+        return self._anchor
+    def selectionStart(self) -> int:
+        return min(self._pos, self._anchor)
+    def selectionEnd(self) -> int:
+        return max(self._pos, self._anchor)
+    def hasSelection(self) -> bool:
+        return self._pos != self._anchor
+    def selectedText(self) -> str:
+        if self._edit is not None and hasattr(self._edit, "toPlainText"):
+            txt = self._edit.toPlainText()
+            s, e = sorted((max(0, self._anchor), max(0, self._pos)))
+            return txt[s:e]
+        return ""
+    def clearSelection(self) -> None:
+        self._anchor = self._pos
+
+
+class _SipModule(types.ModuleType):
+    def __init__(self) -> None:
+        super().__init__("PyQt6.sip")
+        self._deleted_ids: set[int] = set()
+    def delete(self, obj: Any) -> None:
+        if obj is not None:
+            self._deleted_ids.add(id(obj))
+            try:
+                setattr(obj, "__sip_deleted__", True)
+            except Exception:
+                pass
+            if isinstance(obj, QTimer) and obj in QTimer._active_timers:
+                QTimer._active_timers.remove(obj)
+            for ch in getattr(obj, "_children", []):
+                self.delete(ch)
+    def isdeleted(self, obj: Any) -> bool:
+        if obj is None:
+            return True
+        if bool(getattr(obj, "__sip_deleted__", False) or (id(obj) in self._deleted_ids)):
+            return True
+        parent = getattr(obj, "_parent", None)
+        if parent is not None and self.isdeleted(parent):
+            return True
+        return False
+
+
 def install_qt_cairo_harness() -> None:
     qt_mod = types.ModuleType("PyQt6")
     core_mod = types.ModuleType("PyQt6.QtCore")
@@ -1590,6 +2158,7 @@ def install_qt_cairo_harness() -> None:
     widgets_mod = types.ModuleType("PyQt6.QtWidgets")
 
     for name, obj in {
+        "QCoreApplication": QApplication,
         "QEasingCurve": QEasingCurve,
         "QElapsedTimer": QElapsedTimer,
         "QEvent": QEvent,
@@ -1630,6 +2199,7 @@ def install_qt_cairo_harness() -> None:
         "QPolygonF": QPolygonF,
         "QRadialGradient": QRadialGradient,
         "QShortcut": QShortcut,
+        "QTextCursor": QTextCursor,
     }.items():
         setattr(gui_mod, name, obj)
 
@@ -1659,6 +2229,7 @@ def install_qt_cairo_harness() -> None:
         "QProgressBar": QProgressBar,
         "QPushButton": QPushButton,
         "QScrollArea": QScrollArea,
+        "QSizeGrip": QSizeGrip,
         "QSizePolicy": QSizePolicy,
         "QSlider": QSlider,
         "QSpinBox": QSpinBox,
@@ -1674,11 +2245,14 @@ def install_qt_cairo_harness() -> None:
     }.items():
         setattr(widgets_mod, name, obj)
 
+    sip_mod = _SipModule()
+    qt_mod.sip = sip_mod
     qt_mod.QtCore = core_mod
     qt_mod.QtGui = gui_mod
     qt_mod.QtWidgets = widgets_mod
 
     sys.modules["PyQt6"] = qt_mod
+    sys.modules["PyQt6.sip"] = sip_mod
     sys.modules["PyQt6.QtCore"] = core_mod
     sys.modules["PyQt6.QtGui"] = gui_mod
     sys.modules["PyQt6.QtWidgets"] = widgets_mod

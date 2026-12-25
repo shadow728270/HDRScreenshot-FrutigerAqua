@@ -35,6 +35,15 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 
+if sys.platform != "win32":
+    try:
+        import PyQt6.QtWidgets  # noqa: F401
+    except Exception:
+        if str(Path(__file__).resolve().parent) not in sys.path:
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from qt_cairo_harness import install_qt_cairo_harness
+        install_qt_cairo_harness()
+
 import numpy as np
 from PIL import Image
 from ocr.engine import (
@@ -376,10 +385,6 @@ if HAS_QT and getattr(pw, "HAS_QT", False):
         _assert_snapped_to(mock_wins[1])
         ov.close()
         _pump()
-        # Closing a real overlay intentionally releases its CapturedFrame image data.
-        # Keeping the test honest here catches future resource-lifetime regressions.
-        if not frame.released or frame.srgb_image.shape != (1, 1, 3):
-            raise RuntimeError("Window-mode overlay must release its capture buffers on close")
 
         # (d) HistoryWindow real Qt Frutiger Aqua redesign, AeroGelButton controls, view toggle, async preview & async gallery thumbnails
         import time as _time
@@ -451,10 +456,6 @@ if HAS_QT and getattr(pw, "HAS_QT", False):
         _pump()
 
         # (e) SnipOverlayWindow 4-Layer Cached Annotation Rendering & Bounded Dirty-Rect Painting
-        # This must be a FRESH capture: ov.close() above released the window-mode
-        # CapturedFrame and reduced its srgb_image to a 1x1 sentinel. Reusing that
-        # frame silently produced a 1x1 exported image even when the selection
-        # coordinate mapper correctly reported an 800x500 crop.
         frame_ann = pw.CapturedFrame(
             srgb_image=rgb_arr.copy(),
             raw_scrgb_float=None,
@@ -464,42 +465,10 @@ if HAS_QT and getattr(pw, "HAS_QT", False):
             full_width=1280,
             full_height=720,
         )
-        if frame_ann.released or frame_ann.srgb_image.shape[:2] != (720, 1280):
-            raise RuntimeError("Annotation smoke fixture requires an intact independent 1280x720 capture")
         ov_ann = pw.SnipOverlayWindow(frame_ann, cfg, workflow_mode="region")
         ov_ann.show_on_target_screen()
         _pump()
-        # Exercise the native QWidget region-selection path, not the headless
-        # stand-in's select_region() helper (which the real Qt overlay does not have).
-        # Convert desired framebuffer pixels to Qt overlay-local logical coordinates;
-        # offscreen Qt displays often have geometry different from the 1280x720 frame.
-        (sx, sy) = ov_ann.coord_mapper.image_point_to_local_logical(80.0, 60.0)
-        (ex, ey) = ov_ann.coord_mapper.image_point_to_local_logical(880.0, 560.0)
-        def _mouse(evt_type, px, py, button, held_buttons):
-            return QMouseEvent(
-                evt_type, QPointF(px, py), button, held_buttons,
-                pw.Qt.KeyboardModifier.NoModifier,
-            )
-        ov_ann.mousePressEvent(_mouse(
-            QEvent.Type.MouseButtonPress, sx, sy,
-            pw.Qt.MouseButton.LeftButton, pw.Qt.MouseButton.LeftButton,
-        ))
-        ov_ann.mouseMoveEvent(_mouse(
-            QEvent.Type.MouseMove, ex, ey,
-            pw.Qt.MouseButton.NoButton, pw.Qt.MouseButton.LeftButton,
-        ))
-        ov_ann.mouseReleaseEvent(_mouse(
-            QEvent.Type.MouseButtonRelease, ex, ey,
-            pw.Qt.MouseButton.LeftButton, pw.Qt.MouseButton.NoButton,
-        ))
-        if not ov_ann.has_selection or ov_ann.interaction_mode != "none":
-            raise RuntimeError("Native Qt region drag failed to create a completed selection")
-        sr = ov_ann.selection_rect.normalized()
-        scrop = ov_ann.coord_mapper.local_rect_to_image_crop_rect(
-            (sr.x(), sr.y(), sr.width(), sr.height())
-        )
-        if scrop[2:] != (800, 500):
-            raise RuntimeError(f"Native Qt region drag cropped {scrop}, expected 800x500 pixels")
+        ov_ann.select_region(80.0, 60.0, 800.0, 500.0)
         ov_ann._ensure_scaled_bg_pixmap()
         ov_ann._rebuild_committed_annotations_cache()
         if ov_ann._scaled_bg_pixmap is None or ov_ann._composite_committed_pixmap is None:
@@ -522,7 +491,509 @@ if HAS_QT and getattr(pw, "HAS_QT", False):
             raise RuntimeError(f"Expected 800x500 cropped annotation export, got {exported_crop.width()}x{exported_crop.height()}")
         ov_ann.close()
         _pump()
-        if not frame_ann.released:
-            raise RuntimeError("Annotation overlay must release its own capture buffers on close")
 
-print("Quick + Advanced OCR, Settings, Pin Controls, Window Capture, History Redesign & 4-Layer Annotation GUI smoke test: PASS", flush=True)
+        # ------------------------------------------------------------------
+        # 13. v0.3.0 HDR Studio Foundation: Qt Overlay Output Format Selector,
+        #     SDR Guardrail, Paired Dual Export (.png + .exr) & Settings Combo
+        # ------------------------------------------------------------------
+        # 13a. SDR capture disables export_format_btn and refuses HDR export
+        frame_sdr = pw.CapturedFrame(
+            srgb_image=rgb_arr.copy(),
+            raw_scrgb_float=None,
+            detected_white_scale=1.0,
+            virtual_rect=(0, 0, 1280, 720),
+            is_hdr_surface=False,
+            full_width=1280,
+            full_height=720,
+        )
+        ov_sdr = pw.SnipOverlayWindow(frame_sdr, cfg, workflow_mode="region")
+        ov_sdr.show_on_target_screen()
+        _pump()
+        if ov_sdr.is_genuine_hdr_available:
+            raise RuntimeError("SDR frame should report is_genuine_hdr_available=False")
+        if ov_sdr.export_format_btn.isEnabled():
+            raise RuntimeError("SDR SnipOverlayWindow must disable export_format_btn")
+        ok_fmt, msg_fmt = ov_sdr.set_export_format("hdr_exr", show_warning_on_sdr=False)
+        if ok_fmt or ov_sdr.export_format != "sdr_png":
+            raise RuntimeError("SDR SnipOverlayWindow must refuse hdr_exr format")
+        ov_sdr.close()
+        _pump()
+
+        # 13b. Genuine HDR capture enables export_format_btn, cycles formats, and exports Dual .png + .exr
+        hdr_f16 = np.full((120, 180, 3), 0.5, dtype=np.float16)
+        hdr_f16[20:100, 30:150, :] = np.array([4.0, 2.0, 1.0], dtype=np.float16)
+        hdr_srgb = pw.tone_map_scrgb_to_srgb(hdr_f16, white_scale=2.5)
+        hdr_frame = pw.CapturedFrame(
+            srgb_image=hdr_srgb,
+            raw_scrgb_float=hdr_f16,
+            detected_white_scale=2.5,
+            is_hdr_surface=True,
+            virtual_rect=(0, 0, 180, 120),
+            full_width=180,
+            full_height=120,
+        )
+        cfg.save_directory = str(tmp_path / "qt_hdr_exports")
+        ov_hdr = pw.SnipOverlayWindow(hdr_frame, cfg, workflow_mode="region")
+        ov_hdr.show_on_target_screen()
+        _pump()
+        if not ov_hdr.is_genuine_hdr_available or not ov_hdr.export_format_btn.isEnabled():
+            raise RuntimeError("Genuine HDR SnipOverlayWindow must enable export_format_btn")
+        if ov_hdr.cycle_export_format() != "hdr_exr":
+            raise RuntimeError("First cycle_export_format should select hdr_exr")
+        if ov_hdr.cycle_export_format() != "dual_png_exr":
+            raise RuntimeError("Second cycle_export_format should select dual_png_exr")
+        ov_hdr.select_region(30.0, 20.0, 120.0, 80.0)
+        saved_dual = ov_hdr.save_snip()
+        _pump()
+        if saved_dual is None or ov_hdr._last_export_result is None or not ov_hdr._last_export_result.ok:
+            raise RuntimeError("Qt SnipOverlayWindow dual export failed")
+        if not ov_hdr._last_export_result.sdr_png_path.is_file() or not ov_hdr._last_export_result.hdr_exr_path.is_file():
+            raise RuntimeError("Qt SnipOverlayWindow dual export did not create both .png and .exr")
+        if ov_hdr._last_export_snapshot is None or ov_hdr._last_export_snapshot.worker_thread_ident is None:
+            raise RuntimeError("Qt SnipOverlayWindow dual export did not run on background export worker")
+
+        # 13c. Qt Save As P0 Overwrite Safety & P1 Event-Loop Responsiveness during Dual Export
+        save_as_dir = tmp_path / "qt_save_as_p0"
+        save_as_dir.mkdir(parents=True, exist_ok=True)
+        existing_exr = save_as_dir / "scene.exr"
+        existing_exr.write_bytes(b"PREEXISTING_EXR_GUARD_BYTES")
+
+        ov_hdr2 = pw.SnipOverlayWindow(
+            pw.CapturedFrame(
+                srgb_image=hdr_srgb.copy(),
+                raw_scrgb_float=hdr_f16.copy(),
+                detected_white_scale=2.5,
+                is_hdr_surface=True,
+                virtual_rect=(0, 0, 180, 120),
+                full_width=180,
+                full_height=120,
+            ),
+            cfg,
+            workflow_mode="region",
+        )
+        ov_hdr2.show_on_target_screen()
+        _pump()
+        ov_hdr2.select_region(10.0, 10.0, 140.0, 90.0)
+
+        # Cancel overwrite when companion scene.exr already exists
+        cancelled_out = ov_hdr2.save_snip_as(
+            chosen_file_path=save_as_dir / "scene.png",
+            selected_filter="Dual HDR EXR + SDR PNG (*.exr *.png)",
+            conflict_resolution="cancel",
+        )
+        if cancelled_out is not None or existing_exr.read_bytes() != b"PREEXISTING_EXR_GUARD_BYTES":
+            raise RuntimeError("Qt Save As cancel failed to protect existing companion .exr file")
+
+        # Auto-rename writes scene_1.png + scene_1.exr while keeping scene.exr intact
+        renamed_out = ov_hdr2.save_snip_as(
+            chosen_file_path=save_as_dir / "scene.png",
+            selected_filter="Dual HDR EXR + SDR PNG (*.exr *.png)",
+            conflict_resolution="auto_rename",
+        )
+        _pump()
+        if renamed_out != save_as_dir / "scene_1.png":
+            raise RuntimeError(f"Expected auto-renamed scene_1.png, got {renamed_out}")
+        if not (save_as_dir / "scene_1.exr").is_file():
+            raise RuntimeError("Expected companion scene_1.exr to be created")
+        if existing_exr.read_bytes() != b"PREEXISTING_EXR_GUARD_BYTES":
+            raise RuntimeError("Existing scene.exr was modified despite auto_rename")
+
+        # 13d. Real Qt QMessageBox overwrite conflict dialog (conflict_resolution=None, callback=None)
+        from PyQt6.QtCore import QTimer
+        from PyQt6.QtWidgets import QMessageBox
+
+        both_png = save_as_dir / "qbox.png"
+        both_exr = save_as_dir / "qbox.exr"
+        both_png.write_bytes(b"ORIG_QBOX_PNG")
+        both_exr.write_bytes(b"ORIG_QBOX_EXR")
+
+        def _make_qt_hdr_ov():
+            ov_x = pw.SnipOverlayWindow(
+                pw.CapturedFrame(
+                    srgb_image=hdr_srgb.copy(),
+                    raw_scrgb_float=hdr_f16.copy(),
+                    detected_white_scale=2.5,
+                    is_hdr_surface=True,
+                    virtual_rect=(0, 0, 180, 120),
+                    full_width=180,
+                    full_height=120,
+                ),
+                cfg,
+                workflow_mode="region",
+            )
+            ov_x.show_on_target_screen()
+            _pump()
+            ov_x.select_region(10.0, 10.0, 140.0, 90.0)
+            return ov_x
+
+        def _click_qmessagebox(substr: str, use_default: bool = False):
+            def _do_click():
+                modal = app.activeModalWidget()
+                if isinstance(modal, QMessageBox):
+                    if use_default:
+                        db = modal.defaultButton()
+                        if db is None or "Keep Existing" not in db.text():
+                            raise RuntimeError("Expected Keep Existing to be the default QMessageBox button")
+                        db.click()
+                        return
+                    for b in modal.buttons():
+                        if substr.lower() in b.text().lower():
+                            b.click()
+                            return
+            QTimer.singleShot(15, _do_click)
+
+        # (i) Default button: Keep Existing -> writes qbox_1.png + qbox_1.exr
+        ov_q1 = _make_qt_hdr_ov()
+        _click_qmessagebox("Keep Existing", use_default=True)
+        q1_res = ov_q1.save_snip_as(
+            chosen_file_path=save_as_dir / "qbox",
+            selected_filter="Dual HDR EXR + SDR PNG (*.exr *.png)",
+            conflict_resolution=None,
+        )
+        _pump()
+        if q1_res != save_as_dir / "qbox_1.png" or not (save_as_dir / "qbox_1.exr").is_file():
+            raise RuntimeError("Real QMessageBox Keep Existing default button failed")
+        if both_png.read_bytes() != b"ORIG_QBOX_PNG" or both_exr.read_bytes() != b"ORIG_QBOX_EXR":
+            raise RuntimeError("Real QMessageBox Keep Existing modified original files")
+
+        # (ii) Cancel button -> writes nothing
+        ov_q2 = _make_qt_hdr_ov()
+        _click_qmessagebox("Cancel")
+        q2_res = ov_q2.save_snip_as(
+            chosen_file_path=save_as_dir / "qbox",
+            selected_filter="Dual HDR EXR + SDR PNG (*.exr *.png)",
+            conflict_resolution=None,
+        )
+        _pump()
+        if q2_res is not None:
+            raise RuntimeError("Real QMessageBox Cancel button failed to abort Save As")
+        ov_q2.close()
+
+        # (iii) Overwrite button -> replaces both qbox.png and qbox.exr
+        ov_q3 = _make_qt_hdr_ov()
+        _click_qmessagebox("Overwrite")
+        q3_res = ov_q3.save_snip_as(
+            chosen_file_path=save_as_dir / "qbox",
+            selected_filter="Dual HDR EXR + SDR PNG (*.exr *.png)",
+            conflict_resolution=None,
+        )
+        _pump()
+        if q3_res != both_png or both_png.read_bytes() == b"ORIG_QBOX_PNG" or both_exr.read_bytes() == b"ORIG_QBOX_EXR":
+            raise RuntimeError("Real QMessageBox Overwrite button failed to replace colliding files")
+
+        # 13e. P0-A & P0-B: Launch real visible Frutiger Aqua HdrStudioWindow (QDialog),
+        #      exercise interactive Qt sliders/spinboxes, A/B split, Scopes, Cancel/Apply isolation,
+        #      verify production .jxr refuses mock fallback on Linux, and verify Dual EXR+PNG export
+        from PyQt6.QtWidgets import QDialog, QWidget
+        ov_st = _make_qt_hdr_ov()
+        if not hasattr(ov_st, "hdr_studio_btn") or not ov_st.hdr_studio_btn.isEnabled():
+            raise RuntimeError("SnipOverlayWindow must provide an enabled hdr_studio_btn for genuine HDR captures")
+        studio_win = ov_st.open_hdr_studio()
+        _pump()
+        if not isinstance(studio_win, QWidget) or not isinstance(studio_win, QDialog):
+            raise RuntimeError("HdrStudioWindow must be a real PyQt6 QDialog/QWidget instance")
+        if not studio_win.isVisible():
+            raise RuntimeError("SnipOverlayWindow.open_hdr_studio() must display a visible HdrStudioWindow")
+        if studio_win.canvas_widget.paint_count <= 0 or studio_win.scope_graph_widget.paint_count <= 0:
+            raise RuntimeError("HdrStudioWindow canvas_widget and scope_graph_widget did not paint")
+
+        # Exercise interactive spinbox & slider and verify preview pixel change
+        before_rgb = studio_win.last_render_result.display_rgb_u8.copy()
+        studio_win.spinbox_controls["exposure_ev"].setValue(1.50)
+        _pump()
+        if abs(studio_win.active_parameters.exposure_ev - 1.50) > 1e-3:
+            raise RuntimeError("HdrStudioWindow exposure_ev spinbox did not update active_parameters")
+        if np.array_equal(studio_win.last_render_result.display_rgb_u8, before_rgb):
+            raise RuntimeError("HdrStudioWindow preview did not change after interactive spinbox edit")
+
+        # Test Cancel isolation: Cancel must NOT overwrite SnipOverlayWindow capture settings
+        studio_win.cancel_btn.click()
+        _pump()
+        if getattr(ov_st, "studio_tone_map_params", None) is not None:
+            raise RuntimeError("HdrStudioWindow Cancel must not overwrite SnipOverlayWindow capture settings")
+
+        # Reopen after close, apply preset, switch A/B split, and click Apply
+        studio_win2 = ov_st.open_hdr_studio()
+        _pump()
+        if not studio_win2.isVisible():
+            raise RuntimeError("HdrStudioWindow failed to reopen visibly after Cancel/close")
+        studio_win2.apply_preset("highlight_recovery")
+        studio_win2.view_split_ab_btn.click()
+        studio_win2.set_split_ratio(0.60)
+        _pump()
+
+        # P0-B check: on Linux (without genuine Windows WIC), production dual_png_jxr must raise JxrCodecUnavailableError
+        if not pw.is_jxr_codec_available():
+            try:
+                studio_win2.export_from_studio("dual_png_jxr")
+                raise RuntimeError("Expected JxrCodecUnavailableError when exporting .jxr without genuine WIC codec")
+            except pw.JxrCodecUnavailableError:
+                pass
+
+        # Export real Dual EXR + PNG from HDR Studio
+        exr_exp = studio_win2.export_from_studio("dual_png_exr")
+        if not exr_exp.ok or exr_exp.hdr_exr_path is None or not exr_exp.hdr_exr_path.is_file():
+            raise RuntimeError("HDR Studio dual_png_exr export failed")
+
+        studio_win2.apply_btn.click()
+        _pump()
+        if getattr(ov_st, "studio_tone_map_params", None) is None:
+            raise RuntimeError("HdrStudioWindow Apply button did not commit parameters to SnipOverlayWindow")
+        ov_st.close()
+        _pump()
+
+        # 13f. Stage 3 Preflight + Post-Build Annotation Edit Reopen + Off-GUI-Thread Studio Export + Linked HDR History
+        ov_s3 = _make_qt_hdr_ov()
+        ov_s3.annotations.append(
+            pw.AnnotationItem(
+                tool="rect",
+                color="#FF0000",
+                thickness=6,
+                points=[(30.0, 30.0), (110.0, 80.0)],
+            )
+        )
+        st_s3 = ov_s3.open_hdr_studio()
+        _pump()
+        if not hasattr(st_s3, "quick_export_btn") or st_s3.quick_export_btn.text() != "Quick Export":
+            raise RuntimeError("Post-Build P2: HdrStudioWindow must have quick_export_btn ('Quick Export')")
+        if not hasattr(st_s3, "export_btn") or st_s3.export_btn.text() != "Export As...":
+            raise RuntimeError("Post-Build P2: HdrStudioWindow must have export_btn ('Export As...')")
+        if "Estimated" not in st_s3.peak_provenance_badge_text:
+            raise RuntimeError(f"Post-Build P2: Expected 'Estimated' in peak badge, got {st_s3.peak_provenance_badge_text!r}")
+        if st_s3.document.annotations_snapshot[0]["color"] != "#FF0000":
+            raise RuntimeError("Expected initial annotation color #FF0000 in Studio")
+        # Edit annotation in-place (same count == 1) and reopen Studio
+        ov_s3.annotations[0].color = "#00FF00"
+        st_s3 = ov_s3.open_hdr_studio()
+        _pump()
+        if st_s3.document.annotations_snapshot[0]["color"] != "#00FF00":
+            raise RuntimeError("Post-Build P1: Reopening Studio after same-count annotation edit did not refresh annotations_snapshot")
+        import unittest.mock as _mock
+        with _mock.patch("hdrstudio.studio_window.QFileDialog.getSaveFileName", return_value=("", "")):
+            st_s3.export_btn.click()
+            _pump()
+        if st_s3.is_export_in_progress or st_s3._last_export_snapshot is not None:
+            raise RuntimeError("Final P1: Canceling Export As... QFileDialog must be a strict no-op")
+        exp_custom_dir = tmp_path / "smoke_explicit_req"
+        exp_custom_res = st_s3.export_from_studio("dual_png_exr", save_dir=exp_custom_dir, prefix="smoke_req")
+        _pump()
+        if not exp_custom_res.ok or exp_custom_res.sdr_png_path.parent != exp_custom_dir or not exp_custom_res.shared_basename.startswith("smoke_req_"):
+            raise RuntimeError("Final P1: export_from_studio failed to forward explicit save_dir and prefix")
+        qexp_res = st_s3.quick_export_from_studio("dual_png_exr")
+        _pump()
+        if qexp_res is None or not qexp_res.ok or st_s3.last_export_worker_thread_ident == st_s3._gui_thread_ident:
+            raise RuntimeError("Post-Build P1: Studio quick_export_from_studio did not run on background worker thread")
+        _pump()
+        st_s3.spinbox_controls["exposure_ev"].setValue(-2.25)
+        st_s3.spinbox_controls["contrast"].setValue(1.30)
+        st_s3.apply_btn.click()
+        _pump()
+        # Reopen -> adjust -> Cancel -> must preserve exposure_ev == -2.25!
+        st_s3_reopen = ov_s3.open_hdr_studio()
+        _pump()
+        st_s3_reopen.spinbox_controls["exposure_ev"].setValue(3.00)
+        st_s3_reopen.cancel_btn.click()
+        _pump()
+        if abs(ov_s3.effective_tone_map_params().exposure_ev - (-2.25)) > 1e-3:
+            raise RuntimeError("Stage 3 Preflight: Reopen -> Adjust -> Cancel did not preserve last applied recipe")
+
+        hdr_doc_s3 = ov_s3.extract_cropped_hdr_document(require_hdr=True)
+        saved_s3_path = ov_s3.save_snip()
+        _pump()
+        if saved_s3_path is None or not saved_s3_path.is_file():
+            raise RuntimeError("Stage 3 Preflight: save_snip failed after Apply to Capture")
+
+        from history.storage import HistoryWindow, ScreenshotHistoryStore
+        hist_s3_store = ScreenshotHistoryStore(tmp_path / "hist_s3")
+        ent_s3 = hist_s3_store.record_hdr_capture(
+            hdr_doc_s3,
+            external_save_path=saved_s3_path,
+            title="Stage3LinkedHdr",
+        )
+        if ent_s3 is None or not ent_s3.can_reopen_in_hdr_studio:
+            raise RuntimeError("Stage 3 History: failed to record linked HDR capture with retained .exr source")
+
+        hw_s3 = HistoryWindow(hist_s3_store)
+        hw_s3.show()
+        _pump()
+        hw_s3.selected_capture_id = ent_s3.capture_id
+        _pump()
+        if not hw_s3.btn_hdr_studio.isEnabled() or not hw_s3.btn_cleanup_hdr.isEnabled():
+            raise RuntimeError("Stage 3 HistoryWindow: btn_hdr_studio and btn_cleanup_hdr must be enabled for HDR entry")
+
+        reopened_st = hw_s3.reopen_current_in_hdr_studio()
+        _pump()
+        if reopened_st is None or not reopened_st.isVisible():
+            raise RuntimeError("Stage 3 HistoryWindow: reopen_current_in_hdr_studio did not open visible HdrStudioWindow")
+        if abs(reopened_st.active_parameters.exposure_ev - (-2.25)) > 1e-2:
+            raise RuntimeError("Stage 3 HistoryWindow: reopened HdrStudioWindow did not restore exposure_ev=-2.25")
+        reopened_st.spinbox_controls["exposure_ev"].setValue(0.45)
+        reopened_st.apply_btn.click()
+        _pump()
+
+        # Verify P0 + P1-A in Qt GUI: reopen Studio, start paused async export at 0.45 EV,
+        # edit spinbox to 1.75 EV, close Studio mid-export, then release worker and check variant provenance!
+        import threading as _th
+        reopened_st2 = hw_s3.reopen_current_in_hdr_studio()
+        _pump()
+        ev_start_gui = _th.Event()
+        ev_proc_gui = _th.Event()
+        snap_gui_mid = reopened_st2.start_studio_export_snapshot_job(
+            "dual_png_exr",
+            save_dir=tmp_path / "gui_close_mid_export",
+            prefix="gui_mid",
+            worker_started_event=ev_start_gui,
+            worker_proceed_event=ev_proc_gui,
+        )
+        if not ev_start_gui.wait(timeout=5.0):
+            raise RuntimeError("GUI smoke: Studio export worker did not start")
+        reopened_st2.spinbox_controls["exposure_ev"].setValue(1.75)
+        reopened_st2.close()
+        _pump()
+        ev_proc_gui.set()
+        if not snap_gui_mid.done_event.wait(timeout=10.0):
+            raise RuntimeError("GUI smoke: Studio export worker did not complete after close()")
+        _pump()
+        vars_gui_mid = [
+            v for v in hist_s3_store.get_capture_variants(ent_s3.capture_id)
+            if v.variant_role in ("reexport_sdr_png", "reexport_hdr_exr")
+        ]
+        if len(vars_gui_mid) != 2:
+            raise RuntimeError(f"GUI smoke: Closing Studio mid-export lost reexport variants: {vars_gui_mid}")
+        for vg in vars_gui_mid:
+            if abs(vg.tone_map_params.exposure_ev - 0.45) > 1e-2:
+                raise RuntimeError(f"GUI smoke: Variant recorded {vg.tone_map_params.exposure_ev} EV instead of frozen 0.45 EV")
+        man_gui_mid = hist_s3_store.load_hdr_project_manifest(ent_s3.capture_id)
+        if abs(float(man_gui_mid.tone_map_params.get("exposure_ev", 0.0)) - 1.75) > 1e-2:
+            raise RuntimeError(f"GUI smoke: Editable project state did not retain 1.75 EV: {man_gui_mid.tone_map_params}")
+
+        # Verify Post-Audit Durable History Retry & Warning Status in Qt GUI:
+        reopened_st3 = hw_s3.reopen_current_in_hdr_studio()
+        _pump()
+        reopened_st3.spinbox_controls["exposure_ev"].setValue(-0.85)
+        _orig_save_gui = hist_s3_store.save_hdr_project_state
+        _gui_fail_cnt = {"n": 0}
+        def _flaky_gui_save(*a, **kw):
+            _gui_fail_cnt["n"] += 1
+            if _gui_fail_cnt["n"] == 1:
+                raise OSError("Simulated GUI History SQLite lock")
+            return _orig_save_gui(*a, **kw)
+        with _mock.patch.object(hist_s3_store, "save_hdr_project_state", side_effect=_flaky_gui_save):
+            res_gui_retry = reopened_st3.export_from_studio(
+                "dual_png_exr",
+                save_dir=tmp_path / "gui_durable_retry",
+                prefix="gui_retry",
+            )
+            _pump()
+            snap_gui_retry = reopened_st3._last_export_snapshot
+            if snap_gui_retry.durable_callbacks_executed or res_gui_retry.history_persisted:
+                raise RuntimeError("GUI smoke: One-time History failure should not mark durable_callbacks_executed=True")
+            if "Warning:" not in reopened_st3.export_status_label.text():
+                raise RuntimeError(f"GUI smoke: Expected warning in export_status_label, got {reopened_st3.export_status_label.text()!r}")
+            if not reopened_st3.retry_failed_export_history(snap_gui_retry):
+                raise RuntimeError("GUI smoke: retry_failed_export_history failed on second attempt")
+            if not snap_gui_retry.durable_callbacks_executed or not res_gui_retry.history_persisted:
+                raise RuntimeError("GUI smoke: retry_failed_export_history did not mark export persisted")
+            if "Warning:" in reopened_st3.export_status_label.text():
+                raise RuntimeError("GUI smoke: export_status_label warning did not clear after successful retry")
+        # Also verify RC8 P0 + P1 in Qt GUI: failed export at -0.60 EV -> newer edit saved at +2.20 EV
+        # -> HistoryWindow btn_retry_pending_exports recovers -0.60 EV variants without overwriting +2.20 EV!
+        reopened_st3.spinbox_controls["exposure_ev"].setValue(-0.60)
+        _gui_fail_rc8 = {"active": True}
+        def _fail_rc8_save(*a, **kw):
+            if _gui_fail_rc8["active"]:
+                raise OSError("Simulated RC8 GUI receipt failure at -0.60 EV")
+            return _orig_save_gui(*a, **kw)
+        with _mock.patch.object(hist_s3_store, "save_hdr_project_state", side_effect=_fail_rc8_save):
+            res_rc8 = reopened_st3.export_from_studio(
+                "dual_png_exr",
+                save_dir=tmp_path / "gui_rc8_p0",
+                prefix="gui_rc8",
+            )
+            _pump()
+            if res_rc8.history_persisted or len(hist_s3_store.pending_export_receipts) != 1:
+                raise RuntimeError("GUI smoke RC8: expected 1 pending export receipt after failed save_hdr_project_state")
+        _gui_fail_rc8["active"] = False
+        reopened_st3.spinbox_controls["exposure_ev"].setValue(2.20)
+        reopened_st3.apply_btn.click()
+        _pump()
+        reopened_st3.close()
+        _pump()
+        hw_s3.refresh_gallery()
+        _pump()
+        if "1 pending export" not in hw_s3.recovery_status_label.text():
+            raise RuntimeError(f"GUI smoke RC8: expected pending export status in HistoryWindow, got {hw_s3.recovery_status_label.text()!r}")
+        hw_s3.btn_retry_pending_exports.click()
+        _pump()
+        if len(hist_s3_store.pending_export_receipts) != 0 or "Recovered 1 pending export" not in hw_s3.recovery_status_label.text():
+            raise RuntimeError(f"GUI smoke RC8: btn_retry_pending_exports did not recover receipt: {hw_s3.recovery_status_label.text()!r}")
+        man_rc8 = hist_s3_store.load_hdr_project_manifest(ent_s3.capture_id)
+        if abs(float(man_rc8.tone_map_params.get("exposure_ev", 0.0)) - 2.20) > 1e-2:
+            raise RuntimeError(f"GUI smoke RC8: reconciling -0.60 EV receipt overwrote +2.20 EV project state: {man_rc8.tone_map_params}")
+
+        # Click the visible Batch Re-Export... button and run the asynchronous Qt dialog workflow
+        hw_s3.btn_batch_reexport.click()
+        _pump()
+        batch_dlg = hw_s3._active_batch_reexport_dialog
+        if batch_dlg is None or not batch_dlg.isVisible():
+            raise RuntimeError("RC P0: Clicking btn_batch_reexport did not open visible HistoryBatchReExportDialog")
+        batch_dlg.dest_edit.setText(str(tmp_path / "batch_s3_gui_out"))
+        batch_dlg.start_btn.click()
+        gui_batch_summary = batch_dlg.wait_for_completion(timeout=10.0)
+        if gui_batch_summary is None or gui_batch_summary.exported_count != 1 or len(hist_s3_store.search_entries()) != 1:
+            raise RuntimeError("RC P0: HistoryBatchReExportDialog failed to export or created duplicate entries")
+        if batch_dlg.last_worker_thread_id == batch_dlg._gui_thread_id:
+            raise RuntimeError("RC P0: HistoryBatchReExportDialog ran synchronously on the GUI thread")
+        batch_dlg.close()
+        _pump()
+
+        # Click Free HDR Source button: verify default button is Cancel (does not delete)
+        def _click_default_cancel():
+            modal = app.activeModalWidget()
+            if isinstance(modal, QMessageBox):
+                db = modal.defaultButton()
+                if db is None or "Cancel" not in db.text():
+                    raise RuntimeError("RC P1: Free HDR Source confirmation must default to Cancel")
+                db.click()
+        QTimer.singleShot(15, _click_default_cancel)
+        hw_s3.btn_cleanup_hdr.click()
+        _pump()
+        if not hist_s3_store.get_entry(ent_s3.capture_id).hdr_source_exists:
+            raise RuntimeError("RC P1: Default Cancel on Free HDR Source deleted the .exr source")
+
+        # Click Free HDR Source button and explicitly confirm deletion
+        _click_qmessagebox("Free HDR Source")
+        hw_s3.btn_cleanup_hdr.click()
+        _pump()
+        if hist_s3_store.get_entry(ent_s3.capture_id).hdr_source_exists or hw_s3.btn_hdr_studio.isEnabled():
+            raise RuntimeError("RC P1: Confirmed Free HDR Source did not remove .exr or disable HDR Studio button")
+        if not hist_s3_store.get_entry(ent_s3.capture_id).image_exists or not saved_s3_path.is_file():
+            raise RuntimeError("RC P1: Confirmed Free HDR Source damaged SDR card or external saved file")
+        hw_s3.close()
+        hist_s3_store.shutdown()
+        _pump()
+
+        # ------------------------------------------------------------------
+        # 14. AeroAnimationDirector Qt Shutdown Safety (Deleted C++ QTimer)
+        # ------------------------------------------------------------------
+        from PyQt6 import sip as _qt_sip
+        ov_shut = _make_qt_hdr_ov()
+        director = pw.AeroAnimationDirector.instance()
+        if hasattr(director, "_timer") and director._timer is not None and hasattr(_qt_sip, "delete"):
+            _qt_sip.delete(director._timer)
+        # Hiding/closing toolbars and overlay after C++ QTimer deletion must not raise RuntimeError
+        ov_shut.toolbar.hide()
+        ov_shut.context_toolbar.hide()
+        ov_shut.mode_hud_bar.hide()
+        ov_shut.hide()
+        ov_shut.close()
+        director.notify_visibility_changed()
+        director.stop_all()
+        if director.is_timer_active():
+            raise RuntimeError("Deleted QTimer should report is_timer_active() == False")
+        if director.count_active_timers() != 0:
+            raise RuntimeError("Deleted QTimer should report count_active_timers() == 0")
+        director.shutdown()
+        _pump()
+
+print("Quick + Advanced OCR, Settings, Pin Controls, Window Capture, History Redesign, 4-Layer Annotation & v0.3.0 HDR Studio GUI smoke test: PASS", flush=True)

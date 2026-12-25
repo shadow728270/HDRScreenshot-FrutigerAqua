@@ -37,6 +37,7 @@ Requirements (Windows 10/11, Python 3.10+):
 
 from __future__ import annotations
 
+import copy
 import ctypes
 from ctypes import wintypes
 from datetime import datetime
@@ -66,7 +67,7 @@ import traceback
 import webbrowser
 import zlib
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Mapping, Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 from PIL import Image, ImageFilter
@@ -76,6 +77,145 @@ from PIL import Image, ImageFilter
 _PRISMWAKE_MODULE_DIR = Path(__file__).resolve().parent
 if str(_PRISMWAKE_MODULE_DIR) not in sys.path:
     sys.path.insert(0, str(_PRISMWAKE_MODULE_DIR))
+
+import importlib.abc as _importlib_abc
+import importlib.util as _importlib_util
+
+
+class _DirectStatMetaFinder(_importlib_abc.MetaPathFinder):
+    """Fallback MetaPathFinder that resolves local packages via os.stat when 9p readdir caches are stale."""
+
+    def find_spec(self, fullname: str, path: Any = None, target: Any = None) -> Any:
+        mod_name = fullname.rpartition(".")[2]
+        search_dirs = path if path is not None else [str(_PRISMWAKE_MODULE_DIR)] + list(sys.path)
+        for d in search_dirs:
+            base = str(d) if d else str(_PRISMWAKE_MODULE_DIR)
+            pkg_init = os.path.join(base, mod_name, "__init__.py")
+            try:
+                if os.path.isfile(pkg_init):
+                    return _importlib_util.spec_from_file_location(
+                        fullname,
+                        pkg_init,
+                        submodule_search_locations=[os.path.join(base, mod_name)],
+                    )
+            except OSError:
+                pass
+            mod_file = os.path.join(base, mod_name + ".py")
+            try:
+                if os.path.isfile(mod_file):
+                    return _importlib_util.spec_from_file_location(fullname, mod_file)
+            except OSError:
+                pass
+        return None
+
+
+if not any(type(f).__name__ == "_DirectStatMetaFinder" for f in sys.meta_path):
+    sys.meta_path.append(_DirectStatMetaFinder())
+
+from hdrstudio import (
+    ABComparisonController,
+    BUILTIN_FACTORY_PRESETS,
+    DEFAULT_SDR_WHITE_NITS,
+    DEFAULT_SDR_WHITE_SCALE,
+    DUAL_EXPORT_FORMATS,
+    DisplayTopologyChangeReport,
+    MonitorProfileChangeEvent,
+    DualExportResult,
+        ExportLifecycleState,
+    EXPORT_FORMAT_LABELS,
+    EXPORT_FORMAT_SHORT_BADGES,
+    ExportPathConflictReport,
+    ExportVariantRecord,
+    GUID_WICPixelFormat128bppRGBAFloat,
+    GUID_WICPixelFormat32bppBGRA,
+    GUID_WICPixelFormat64bppRGBAHalf,
+    HDR_CAPABLE_EXPORT_FORMATS,
+    HDR_DOCUMENT_SCHEMA_VERSION,
+    HDR_WIC_FLOAT_PIXEL_FORMATS,
+    HdrCaptureDocument,
+    HdrCropMetadata,
+    HdrLuminanceStats,
+    HdrPresetStore,
+    HdrSanitizationReport,
+    HdrScopeAnalysis,
+    HdrSourceBuffer,
+    HdrStudioDialog,
+    HdrStudioPreset,
+    HdrStudioWindow,
+    HdrValidationError,
+    JXR_UNAVAILABLE_ACTIONABLE_MESSAGE,
+    JxrCodecError,
+    JxrCodecUnavailableError,
+    JxrDecodedImage,
+    JxrFormatNegotiationError,
+    MockTestOnlyWicJxrBackend,
+    WicJxrCapabilityReport,
+    MonitorHdrProfile,
+    MonitorProfileManager,
+    OpenExrDecodedImage,
+    OpenExrFormatError,
+    REC709_D65_CHROMATICITIES,
+    ReferenceFloatJxrContainerBackend,
+    SCRGB_COLOR_SPACE_ID,
+    SCRGB_NOMINAL_UNIT_NITS,
+    SDR_ONLY_HDR_DISABLED_REASON,
+    SdrClippingOverlayResult,
+    SdrSourceCannotExportHdrError,
+    StudioExportJobSnapshot,
+    StudioPreviewRenderJob,
+    StudioPreviewRenderResult,
+    TONE_MAP_MODE_LABELS,
+    TONE_MAP_PIPELINE_STAGE_ORDER,
+    ToneMapParameters,
+    UnapprovedOverwriteError,
+    VALID_AB_VIEW_MODES,
+    VALID_CONFLICT_POLICIES,
+    VALID_EXPORT_FORMATS,
+    VALID_TONE_MAP_MODES,
+    Win32NativeWicJxrBackend,
+    analyze_document_scopes,
+    analyze_wcg_hdr_roi_pair,
+    apply_permanent_redaction_scrgb,
+    apply_sdr_clipping_overlay_to_preview,
+    build_hdr_capture_diagnostic_report,
+    build_stable_monitor_id,
+    composite_annotations_linear_scrgb,
+    compute_djv_viewing_guidance,
+    compute_exact_crop_bounds,
+    compute_hdr_dynamic_range_stats,
+    compute_hdr_scope_analysis,
+    compute_sdr_clipping_overlay,
+    compute_stage_radiometric_summary,
+    decode_openexr_bytes,
+    decode_openexr_via_external_codec,
+    downsample_scrgb_for_interactive_proxy,
+    encode_openexr_bytes,
+    evaluate_tone_map_linear,
+    execute_hdr_studio_export,
+    evaluate_hdr_capture_verification_states,
+    export_hdr_capture_diagnostic_json,
+    validate_diagnostic_roi_spec,
+    generate_hdr_capture_id,
+    get_active_jxr_backend,
+    inspect_export_path_conflicts,
+    is_jxr_codec_available,
+    probe_jxr_codec_capabilities,
+    normalize_export_format,
+    prepare_export_scrgb_pixels,
+    read_jxr_file,
+    read_openexr_file,
+    reserve_explicit_export_paths,
+    reserve_shared_export_paths,
+    sanitize_scrgb_buffer,
+    set_active_jxr_backend,
+    tone_map_scrgb_to_srgb as _hdrstudio_tone_map_scrgb_to_srgb,
+    validate_genuine_hdr_source,
+    validate_negotiated_wic_pixel_format,
+    verify_jxr_file,
+    write_jxr_atomic,
+    write_openexr_atomic,
+    write_sdr_png_atomic,
+)
 
 OCR_IMPORT_ERROR: Optional[str] = None
 try:
@@ -309,7 +449,10 @@ import traceback
 APP_NAME: str = "Prismwake"
 LEGACY_APP_NAME: str = "HDRSnip Fusion"
 APP_TAGLINE: str = "Catch the light. Keep the detail."
-APP_VERSION: str = "0.2.0"
+APP_VERSION: str = "0.3.0"
+APP_RELEASE_STAGE: str = "RC"
+APP_DISPLAY_VERSION: str = "0.3.0 RC"
+HDR_STUDIO_VERSION: str = "0.3.0"
 APP_USER_MODEL_ID: str = f"Prismwake.DesktopApp.{APP_VERSION}"
 
 # Settings Window responsive geometry constants (v0.1.4)
@@ -1134,24 +1277,6 @@ class PerformanceTelemetry:
     def reset(self) -> None:
         self.reset_annotation_stats()
 
-    def snapshot(self) -> Dict[str, Any]:
-        avg_ratio = (
-            float(self.annotation_dirty_area_total_px) / float(self.annotation_full_area_total_px)
-            if self.annotation_full_area_total_px > 0
-            else 0.0
-        )
-        return {
-            "annotation_move_count": self.annotation_move_count,
-            "avg_annotation_move_ms": self.avg_annotation_move_ms,
-            "annotation_paint_count": self.annotation_paint_count,
-            "avg_annotation_paint_ms": self.avg_annotation_paint_ms,
-            "avg_dirty_area_px": self.avg_annotation_dirty_area_px,
-            "avg_dirty_area_ratio": avg_ratio,
-            "dirty_area_ratio_pct": self.dirty_area_ratio_pct,
-            "committed_cache_rebuilds": self.committed_cache_rebuilds,
-            "incremental_commits": self.incremental_commits,
-        }
-
     def record_annotation_paint(self, duration_ms: float, dirty_area_px: int, full_area_px: int) -> None:
         dur = max(0.0, float(duration_ms))
         d_px = max(0, int(dirty_area_px))
@@ -1685,6 +1810,7 @@ class AppConfig:
     history_max_storage_mb: int = 1024
     history_retention_days: int = 90
     history_index_ocr: bool = True
+    history_retain_hdr_sources: bool = True
     # 3. Offline Text Recognition (OCR — 100% Automatic Image Optimization)
     ocr_language: str = "eng"              # "eng", "ita", "eng+ita"
     ocr_quality_mode: str = "auto"         # "auto", "fast", "accurate"
@@ -1698,6 +1824,10 @@ class AppConfig:
     pin_always_on_top: bool = True
     pin_show_border: bool = True
     pin_exclude_from_capture: bool = True
+    # 5. HDR Studio Foundation & Dual Export (v0.3.0)
+    default_export_format: str = "sdr_png"  # "sdr_png", "hdr_exr", "dual_png_exr"
+    exr_pixel_type: str = "HALF"            # "HALF" (float16) or "FLOAT" (float32)
+    exr_compression: str = "zip"            # "zip", "zips", "none" 
 
     @property
     def is_safe_mode_active(self) -> bool:
@@ -1881,6 +2011,14 @@ class AppConfig:
                     filtered["pin_default_opacity_pct"] = clamp_pin_opacity_pct(filtered["pin_default_opacity_pct"])
                 if "pin_default_zoom_pct" in filtered:
                     filtered["pin_default_zoom_pct"] = clamp_pin_zoom_pct(filtered["pin_default_zoom_pct"])
+                if "default_export_format" in filtered:
+                    filtered["default_export_format"] = normalize_export_format(filtered["default_export_format"])
+                if "exr_pixel_type" in filtered:
+                    pt = str(filtered["exr_pixel_type"] or "HALF").strip().upper()
+                    filtered["exr_pixel_type"] = pt if pt in ("HALF", "FLOAT") else "HALF"
+                if "exr_compression" in filtered:
+                    ec = str(filtered["exr_compression"] or "zip").strip().lower()
+                    filtered["exr_compression"] = ec if ec in ("zip", "zips", "none") else "zip"
                 cfg = cls(**filtered)
         except Exception as exc:
             print(f"[HDRSnip Fusion] Warning: Failed to load config: {exc}")
@@ -1903,6 +2041,17 @@ class AppConfig:
             self.default_pixelate_size = clamp_pixelate_size(self.default_pixelate_size)
             self.default_callout_radius = clamp_callout_radius(self.default_callout_radius)
             self.default_magnifier_zoom = clamp_magnifier_zoom(self.default_magnifier_zoom)
+            self.default_export_format = normalize_export_format(getattr(self, "default_export_format", "sdr_png"))
+            self.exr_pixel_type = (
+                str(getattr(self, "exr_pixel_type", "HALF")).strip().upper()
+                if str(getattr(self, "exr_pixel_type", "HALF")).strip().upper() in ("HALF", "FLOAT")
+                else "HALF"
+            )
+            self.exr_compression = (
+                str(getattr(self, "exr_compression", "zip")).strip().lower()
+                if str(getattr(self, "exr_compression", "zip")).strip().lower() in ("zip", "zips", "none")
+                else "zip"
+            )
             serialized = json.dumps(self.__dict__, indent=2)
             CONFIG_DIR.mkdir(parents=True, exist_ok=True)
             tmp_cfg = CONFIG_FILE.with_name(f".{CONFIG_FILE.name}.{os.getpid()}.tmp")
@@ -1952,6 +2101,19 @@ class DISPLAYCONFIG_SOURCE_DEVICE_NAME(ctypes.Structure):
     _fields_ = [
         ("header", DISPLAYCONFIG_DEVICE_INFO_HEADER),
         ("viewGdiDeviceName", ctypes.c_wchar * 32),
+    ]
+
+
+class DISPLAYCONFIG_TARGET_DEVICE_NAME(ctypes.Structure):
+    _fields_ = [
+        ("header", DISPLAYCONFIG_DEVICE_INFO_HEADER),
+        ("flags", wintypes.UINT),
+        ("outputTechnology", ctypes.c_int32),
+        ("edidManufactureId", ctypes.c_uint16),
+        ("edidProductCodeId", ctypes.c_uint16),
+        ("connectorInstance", ctypes.c_uint32),
+        ("monitorFriendlyDeviceName", ctypes.c_wchar * 64),
+        ("monitorDevicePath", ctypes.c_wchar * 128),
     ]
 
 
@@ -2160,6 +2322,7 @@ def _ensure_win32_ctypes_signatures() -> None:
 
 QDC_ONLY_ACTIVE_PATHS = 0x00000002
 DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME = 1
+DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME = 2
 DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO = 9
 DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL = 11
 
@@ -2202,6 +2365,9 @@ def _display_device_names_match(name_a: str, name_b: str) -> bool:
     return bool(na and nb and na == nb)
 
 
+_SDR_WHITE_SCALE_QUERY_STATE = threading.local()
+
+
 def get_windows_sdr_white_level_scale(
     manual_nits: float = 0.0, output_device_name: str = ""
 ) -> float:
@@ -2209,8 +2375,13 @@ def get_windows_sdr_white_level_scale(
     Returns the scRGB white level multiplier (where 1.0 = 80 nits) for the target monitor.
     When Windows HDR is on, DWM multiplies SDR pixels (and Auto-HDR base diffuse)
     by (SDRWhiteLevel / 1000.0). For example, 200 nits -> 2.5.
+    Records provenance in `_SDR_WHITE_SCALE_QUERY_STATE.last_source` (`"manual"`,
+    `"windows_reported"`, or `"fallback"`) so callers can distinguish genuine OS
+    readings from the 2.5 fallback.
     """
+    _SDR_WHITE_SCALE_QUERY_STATE.last_source = "fallback"
     if manual_nits > 0:
+        _SDR_WHITE_SCALE_QUERY_STATE.last_source = "manual"
         return max(manual_nits / 80.0, 0.5)
 
     if sys.platform != "win32":
@@ -2243,6 +2414,7 @@ def get_windows_sdr_white_level_scale(
             return 2.5
 
         paths_to_try = []
+        matched_requested_output = not bool(output_device_name)
         for i in range(num_paths.value):
             if output_device_name:
                 src_info = DISPLAYCONFIG_SOURCE_DEVICE_NAME()
@@ -2257,6 +2429,7 @@ def get_windows_sdr_white_level_scale(
                     src_info.viewGdiDeviceName, output_device_name
                 ):
                     continue
+                matched_requested_output = True
             paths_to_try.append(i)
 
         if not paths_to_try:
@@ -2273,6 +2446,9 @@ def get_windows_sdr_white_level_scale(
                 == 0
             ):
                 if sdr_info.SDRWhiteLevel > 0:
+                    _SDR_WHITE_SCALE_QUERY_STATE.last_source = (
+                        "windows_reported" if matched_requested_output else "fallback"
+                    )
                     return float(sdr_info.SDRWhiteLevel) / 1000.0
     except Exception as exc:
         print(f"[HDRSnip Fusion] DisplayConfig query fallback: {exc}")
@@ -2331,11 +2507,364 @@ def windows_display_hdr_enabled(output_device_name: str) -> Optional[bool]:
     return None
 
 
+def query_windows_advanced_color_details(output_device_name: str = "") -> Dict[str, Any]:
+    """
+    Queries Windows DisplayConfig (`DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO` and
+    `DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL`) for the specified display device and returns
+    a diagnostic dictionary detailing OS Advanced Color / HDR / WCG state and SDR White Level.
+    """
+    details: Dict[str, Any] = {
+        "platform": sys.platform,
+        "output_device_name": str(output_device_name or ""),
+        "advanced_color_supported": None,
+        "advanced_color_enabled": None,
+        "wide_color_enforced": None,
+        "advanced_color_force_disabled": None,
+        "color_encoding": None,
+        "bits_per_color_channel": None,
+        "sdr_white_level_raw": None,
+        "sdr_white_nits": None,
+        "sdr_white_scale": None,
+        "adapter_luid_high": 0,
+        "adapter_luid_low": 0,
+        "target_id": 0,
+        "device_path": "",
+        "monitor_friendly_name": "",
+        "edid_manufacture_id": 0,
+        "edid_product_code_id": 0,
+        "connector_instance": 0,
+    }
+    if sys.platform != "win32":
+        return details
+    try:
+        _ensure_win32_ctypes_signatures()
+        u = ctypes.windll.user32
+        count_paths, count_modes = wintypes.UINT(), wintypes.UINT()
+        if u.GetDisplayConfigBufferSizes(
+            QDC_ONLY_ACTIVE_PATHS, ctypes.byref(count_paths), ctypes.byref(count_modes)
+        ) != 0 or count_paths.value == 0:
+            return details
+        paths = (DISPLAYCONFIG_PATH_INFO * count_paths.value)()
+        modes = (DISPLAYCONFIG_MODE_INFO * count_modes.value)()
+        if u.QueryDisplayConfig(
+            QDC_ONLY_ACTIVE_PATHS,
+            ctypes.byref(count_paths),
+            paths,
+            ctypes.byref(count_modes),
+            modes,
+            None,
+        ) != 0:
+            return details
+        for i in range(count_paths.value):
+            info = DISPLAYCONFIG_SOURCE_DEVICE_NAME()
+            info.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME
+            info.header.size = ctypes.sizeof(info)
+            info.header.adapterId = paths[i].sourceInfo.adapterId
+            info.header.id = paths[i].sourceInfo.id
+            if u.DisplayConfigGetDeviceInfo(ctypes.byref(info.header)) != 0:
+                continue
+            if output_device_name and not _display_device_names_match(
+                info.viewGdiDeviceName, output_device_name
+            ):
+                continue
+            details["adapter_luid_high"] = int(paths[i].targetInfo.adapterId.HighPart)
+            details["adapter_luid_low"] = int(paths[i].targetInfo.adapterId.LowPart)
+            details["target_id"] = int(paths[i].targetInfo.id)
+            target_info = DISPLAYCONFIG_TARGET_DEVICE_NAME()
+            target_info.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME
+            target_info.header.size = ctypes.sizeof(target_info)
+            target_info.header.adapterId = paths[i].targetInfo.adapterId
+            target_info.header.id = paths[i].targetInfo.id
+            if u.DisplayConfigGetDeviceInfo(ctypes.byref(target_info.header)) == 0:
+                details["device_path"] = str(target_info.monitorDevicePath or "").strip()
+                details["monitor_friendly_name"] = str(target_info.monitorFriendlyDeviceName or "").strip()
+                details["edid_manufacture_id"] = int(target_info.edidManufactureId or 0)
+                details["edid_product_code_id"] = int(target_info.edidProductCodeId or 0)
+                details["connector_instance"] = int(target_info.connectorInstance or 0)
+            color = DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO()
+            color.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO
+            color.header.size = ctypes.sizeof(color)
+            color.header.adapterId = paths[i].targetInfo.adapterId
+            color.header.id = paths[i].targetInfo.id
+            if u.DisplayConfigGetDeviceInfo(ctypes.byref(color.header)) == 0:
+                val = int(color.value)
+                details["advanced_color_supported"] = bool(val & 0b0001)
+                details["advanced_color_enabled"] = bool(val & 0b0010)
+                details["wide_color_enforced"] = bool(val & 0b0100)
+                details["advanced_color_force_disabled"] = bool(val & 0b1000)
+                details["color_encoding"] = int(color.colorEncoding)
+                details["bits_per_color_channel"] = int(color.bitsPerColorChannel)
+            sdr_info = DISPLAYCONFIG_SDR_WHITE_LEVEL()
+            sdr_info.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL
+            sdr_info.header.size = ctypes.sizeof(DISPLAYCONFIG_SDR_WHITE_LEVEL)
+            sdr_info.header.adapterId = paths[i].targetInfo.adapterId
+            sdr_info.header.id = paths[i].targetInfo.id
+            if u.DisplayConfigGetDeviceInfo(ctypes.byref(sdr_info.header)) == 0 and sdr_info.SDRWhiteLevel > 0:
+                ws = float(sdr_info.SDRWhiteLevel) / 1000.0
+                details["sdr_white_level_raw"] = int(sdr_info.SDRWhiteLevel)
+                details["sdr_white_scale"] = round(ws, 4)
+                details["sdr_white_nits"] = round(ws * 80.0, 2)
+            break
+    except Exception as exc:
+        details["query_error"] = str(exc)
+    return details
+
+
+def enumerate_system_display_topology(
+    qt_app: Optional[Any] = None,
+    mock_displays: Optional[Sequence[Mapping[str, Any]]] = None,
+    *,
+    dxgi_metadata_provider: Optional[Callable[[], Mapping[str, Mapping[str, Any]]]] = None,
+) -> List[Dict[str, Any]]:
+    """
+    Enumerates the active multi-monitor display topology for `MonitorProfileManager.refresh_display_topology`:
+      - Uses `mock_displays` when explicitly supplied for deterministic topology event tests.
+      - On Windows (`win32`), queries `enumerate_win32_monitors()`, `query_windows_advanced_color_details()`,
+        and `query_dxgi_output6_hdr_metadata()` (`IDXGIOutput6::GetDesc1`) to obtain per-output
+        HDR state, SDR white level, OS-reported peak / max full-frame luminance, and hardware identity.
+      - When a Qt `QGuiApplication` is active, enriches or constructs entries from `QGuiApplication.screens()`.
+    """
+    if mock_displays is not None:
+        return [dict(d) for d in mock_displays]
+
+    out: List[Dict[str, Any]] = []
+    if sys.platform == "win32":
+        try:
+            win_mons = enumerate_win32_monitors()
+            dxgi_meta_by_dev: Mapping[str, Mapping[str, Any]] = {}
+            try:
+                provider = dxgi_metadata_provider or query_dxgi_output6_hdr_metadata
+                dxgi_meta_by_dev = provider() or {}
+            except Exception:
+                dxgi_meta_by_dev = {}
+
+            def _finite_pos_float(val: Any) -> Optional[float]:
+                if val is None or isinstance(val, bool) or not isinstance(val, (int, float)):
+                    return None
+                f = float(val)
+                if not math.isfinite(f) or f <= 0.0:
+                    return None
+                return f
+
+            for idx, m in enumerate(win_mons):
+                try:
+                    dev = str(m.device_name or f"\\\\.\\DISPLAY{idx + 1}")
+                    dev_key = dev.strip().upper()
+                    dxgi_info = dxgi_meta_by_dev.get(dev_key)
+                    if dxgi_info is None:
+                        # Fallback match by HMONITOR or exact virtual rect if GDI casing/prefix differs
+                        m_hmon = int(getattr(m, "hmonitor", 0) or 0)
+                        m_rect = tuple(m.physical_rect)
+                        for cand_meta in dxgi_meta_by_dev.values():
+                            if m_hmon and int(cand_meta.get("hmonitor", 0) or 0) == m_hmon:
+                                dxgi_info = cand_meta
+                                break
+                            if tuple(cand_meta.get("virtual_rect", ())) == m_rect:
+                                dxgi_info = cand_meta
+                                break
+                    dxgi_info = dxgi_info or {}
+
+                    try:
+                        adv = query_windows_advanced_color_details(dev) or {}
+                    except Exception:
+                        adv = {}
+
+                    adv_hdr = adv.get("advanced_color_enabled")
+                    if adv_hdr is None:
+                        try:
+                            adv_hdr = windows_display_hdr_enabled(dev)
+                        except Exception:
+                            adv_hdr = None
+                    if adv_hdr is not None:
+                        hdr_on = bool(adv_hdr)
+                    elif "dxgi_reports_hdr_colorspace" in dxgi_info:
+                        hdr_on = bool(dxgi_info["dxgi_reports_hdr_colorspace"])
+                    else:
+                        hdr_on = False
+
+                    sdr_nits: Optional[float] = _finite_pos_float(adv.get("sdr_white_nits"))
+                    if not hdr_on:
+                        sdr_nits = 80.0
+                    elif sdr_nits is None:
+                        try:
+                            _SDR_WHITE_SCALE_QUERY_STATE.last_source = None
+                            ws_raw = get_windows_sdr_white_level_scale(output_device_name=dev)
+                            ws_src = getattr(_SDR_WHITE_SCALE_QUERY_STATE, "last_source", None)
+                            ws_val = _finite_pos_float(ws_raw)
+                            # Distinguish genuine OS readings (or test-injected mocks where
+                            # last_source remains None) from the helper's internal 2.5 fallback.
+                            if ws_val is not None and ws_src != "fallback":
+                                sdr_nits = round(ws_val * 80.0, 2)
+                            else:
+                                sdr_nits = None
+                        except Exception:
+                            sdr_nits = None
+                    else:
+                        sdr_nits = round(sdr_nits, 2)
+
+                    adapter_desc = str(dxgi_info.get("adapter_description") or "")
+                    luid_hi = int(adv.get("adapter_luid_high", 0) or dxgi_info.get("adapter_luid_high", 0) or 0)
+                    luid_lo = int(adv.get("adapter_luid_low", 0) or dxgi_info.get("adapter_luid_low", 0) or 0)
+                    target_id = int(adv.get("target_id", 0) or 0)
+                    dev_path = str(adv.get("device_path") or dxgi_info.get("device_path") or "").strip()
+                    mon_friendly = str(adv.get("monitor_friendly_name") or "").strip()
+                    edid_mfg = int(adv.get("edid_manufacture_id", 0) or 0)
+                    edid_prod = int(adv.get("edid_product_code_id", 0) or 0)
+                    rot_deg = int(dxgi_info.get("rotation_degrees", 0) or 0)
+                    rep_peak = _finite_pos_float(dxgi_info.get("max_luminance_nits")) if hdr_on else None
+                    rep_ff = _finite_pos_float(dxgi_info.get("max_full_frame_luminance_nits")) if hdr_on else None
+                    raw_min = dxgi_info.get("min_luminance_nits") if hdr_on else None
+                    rep_min = (
+                        float(raw_min)
+                        if (
+                            raw_min is not None
+                            and not isinstance(raw_min, bool)
+                            and isinstance(raw_min, (int, float))
+                            and math.isfinite(float(raw_min))
+                            and float(raw_min) >= 0.0
+                        )
+                        else None
+                    )
+                    if mon_friendly and adapter_desc:
+                        eff_friendly = f"{mon_friendly} ({adapter_desc})"
+                    elif mon_friendly:
+                        eff_friendly = mon_friendly
+                    elif adapter_desc:
+                        eff_friendly = f"{dev} ({adapter_desc})"
+                    else:
+                        eff_friendly = dev
+
+                    out.append(
+                        {
+                            "gdi_device_name": dev,
+                            "friendly_name": eff_friendly,
+                            "adapter_description": adapter_desc,
+                            "adapter_luid_high": luid_hi,
+                            "adapter_luid_low": luid_lo,
+                            "target_id": target_id,
+                            "device_path": dev_path,
+                            "edid_manufacture_id": edid_mfg,
+                            "edid_product_code_id": edid_prod,
+                            "virtual_rect": tuple(m.physical_rect),
+                            "dpi_scale": float(m.dpi_scale or 1.0),
+                            "rotation_degrees": rot_deg,
+                            "is_primary": bool(m.is_primary),
+                            "hdr_enabled": hdr_on,
+                            "windows_reported_sdr_white_nits": sdr_nits,
+                            "windows_reported_peak_nits": rep_peak,
+                            "windows_reported_max_full_frame_nits": rep_ff,
+                            "windows_reported_min_luminance_nits": rep_min,
+                            "dxgi_color_space": dxgi_info.get("color_space"),
+                            "dxgi_bits_per_color": dxgi_info.get("bits_per_color"),
+                            "dxgi_hdr_metadata_queried": True,
+                        }
+                    )
+                except Exception:
+                    continue
+            if out:
+                # Guarantee a single primary when OS reports none
+                if not any(d.get("is_primary") for d in out):
+                    out[0]["is_primary"] = True
+                return out
+        except Exception:
+            pass
+
+    if HAS_QT and qt_app is not None and hasattr(qt_app, "screens"):
+        try:
+            prim = qt_app.primaryScreen()
+            qt_screens = list(qt_app.screens())
+            has_prim_match = prim is not None and any(scr == prim for scr in qt_screens)
+            qt_model_counts: Dict[str, int] = {}
+            for _s in qt_screens:
+                _m = str(getattr(_s, "model", lambda: "")() or "").strip().lower()
+                if _m:
+                    qt_model_counts[_m] = qt_model_counts.get(_m, 0) + 1
+            for idx, scr in enumerate(qt_screens):
+                geom = scr.geometry()
+                dpr = float(scr.devicePixelRatio() or 1.0)
+                name = str(scr.name() or f"\\\\.\\DISPLAY{idx + 1}")
+                serial = str(getattr(scr, "serialNumber", lambda: "")() or "").strip()
+                model = str(getattr(scr, "model", lambda: "")() or "").strip()
+                if serial:
+                    dev_path = f"qt:{model}:{serial}"
+                elif model and qt_model_counts.get(model.lower(), 0) == 1:
+                    dev_path = f"qt:{model}"
+                else:
+                    dev_path = ""
+                out.append(
+                    {
+                        "gdi_device_name": name,
+                        "friendly_name": f"{name} ({model})" if model else name,
+                        "device_path": dev_path,
+                        "virtual_rect": (int(geom.x()), int(geom.y()), max(1, int(geom.width())), max(1, int(geom.height()))),
+                        "dpi_scale": dpr,
+                        "is_primary": (scr == prim) if has_prim_match else (idx == 0),
+                        "hdr_enabled": False,
+                        "windows_reported_sdr_white_nits": None,
+                        "windows_reported_peak_nits": None,
+                    }
+                )
+            if out:
+                return out
+        except Exception:
+            pass
+
+    return [
+        {
+            "gdi_device_name": "\\\\.\\DISPLAY1",
+            "friendly_name": "Primary Display",
+            "virtual_rect": (0, 0, 1920, 1080),
+            "dpi_scale": 1.0,
+            "is_primary": True,
+            "hdr_enabled": False,
+            "windows_reported_sdr_white_nits": None,
+            "windows_reported_peak_nits": None,
+        }
+    ]
+
+
 # =============================================================================
 # 3. ACCURATE HDR / AUTO-HDR TONE MAPPING ENGINE (scRGB Float16 -> sRGB uint8)
 # =============================================================================
 
 def tone_map_scrgb_to_srgb(
+    scrgb_float: np.ndarray,
+    white_scale: float = 2.5,
+    mode: str = "sdr_exact_knee",
+    knee_start: float = 0.80,
+    max_headroom: float = 6.0,
+    auto_hdr_gamma22_fix: bool = False,
+    boost_sdr_whites: bool = False,
+    *,
+    exposure_ev: float = 0.0,
+    contrast: float = 1.0,
+    midtone_balance: float = 0.0,
+    saturation: float = 1.0,
+    highlight_desaturation: float = 0.0,
+    highlights: float = 0.0,
+    shadows: float = 0.0,
+    params: Optional[ToneMapParameters] = None,
+) -> np.ndarray:
+    return _hdrstudio_tone_map_scrgb_to_srgb(
+        scrgb_float,
+        white_scale=white_scale,
+        mode=mode,
+        knee_start=knee_start,
+        max_headroom=max_headroom,
+        auto_hdr_gamma22_fix=auto_hdr_gamma22_fix,
+        boost_sdr_whites=boost_sdr_whites,
+        exposure_ev=exposure_ev,
+        contrast=contrast,
+        midtone_balance=midtone_balance,
+        saturation=saturation,
+        highlight_desaturation=highlight_desaturation,
+        highlights=highlights,
+        shadows=shadows,
+        params=params,
+    )
+
+
+def _legacy_tone_map_scrgb_to_srgb_unused(
     scrgb_float: np.ndarray,
     white_scale: float = 2.5,
     mode: str = "sdr_exact_knee",
@@ -2475,6 +3004,242 @@ class DXGI_OUTPUT_DESC(ctypes.Structure):
     ]
 
 
+class DXGI_OUTPUT_DESC1(ctypes.Structure):
+    """
+    Native Windows `DXGI_OUTPUT_DESC1` (`dxgi1_6.h`) returned by `IDXGIOutput6::GetDesc1` (vtable 27).
+    Provides per-output OS/EDID/HDR-calibration luminance metadata (`MinLuminance`, `MaxLuminance`,
+    `MaxFullFrameLuminance`), `BitsPerColor`, and `ColorSpace`.
+    """
+    _fields_ = [
+        ("DeviceName", ctypes.c_wchar * 32),
+        ("DesktopCoordinates", wintypes.RECT),
+        ("AttachedToDesktop", ctypes.c_int32),
+        ("Rotation", ctypes.c_int),
+        ("Monitor", wintypes.HMONITOR),
+        ("BitsPerColor", wintypes.UINT),
+        ("ColorSpace", ctypes.c_int),
+        ("RedPrimary", ctypes.c_float * 2),
+        ("GreenPrimary", ctypes.c_float * 2),
+        ("BluePrimary", ctypes.c_float * 2),
+        ("WhitePoint", ctypes.c_float * 2),
+        ("MinLuminance", ctypes.c_float),
+        ("MaxLuminance", ctypes.c_float),
+        ("MaxFullFrameLuminance", ctypes.c_float),
+    ]
+
+
+DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709 = 0
+DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020 = 12
+DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709 = 14
+DXGI_HDR_COLOR_SPACES = frozenset(
+    {
+        DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020,
+        DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709,
+    }
+)
+IDXGI_OUTPUT6_GET_DESC1_VTABLE_INDEX = 27
+
+_DXGI_ROTATION_TO_DEGREES = {
+    1: 0,    # DXGI_MODE_ROTATION_IDENTITY
+    2: 90,   # DXGI_MODE_ROTATION_ROTATE90
+    3: 180,  # DXGI_MODE_ROTATION_ROTATE180
+    4: 270,  # DXGI_MODE_ROTATION_ROTATE270
+}
+
+
+def parse_dxgi_output_desc1(
+    desc1: Any,
+    *,
+    adapter_description: str = "",
+    adapter_luid_high: int = 0,
+    adapter_luid_low: int = 0,
+    adapter_index: int = 0,
+    output_index: int = 0,
+    is_software_adapter: bool = False,
+) -> Dict[str, Any]:
+    """
+    Parses a `DXGI_OUTPUT_DESC1` ctypes struct (or duck-typed test double) into a validated
+    per-output metadata dictionary. Strictly rejects zero, negative, NaN/Inf, or out-of-range
+    luminance values so bogus OS metadata never overrides safe fallback behavior.
+    """
+    from hdrstudio.monitor_profiles import (
+        validate_windows_reported_full_frame_nits,
+        validate_windows_reported_min_luminance_nits,
+        validate_windows_reported_peak_nits,
+    )
+
+    dev_name = str(getattr(desc1, "DeviceName", "") or "").split("\x00", 1)[0].strip()
+    rc = getattr(desc1, "DesktopCoordinates", None)
+    if rc is not None:
+        vrect = (
+            int(rc.left),
+            int(rc.top),
+            max(1, int(rc.right) - int(rc.left)),
+            max(1, int(rc.bottom) - int(rc.top)),
+        )
+    else:
+        vrect = (0, 0, 1920, 1080)
+
+    attached = bool(getattr(desc1, "AttachedToDesktop", 0))
+    rot_code = int(getattr(desc1, "Rotation", 1) or 1)
+    rot_deg = int(_DXGI_ROTATION_TO_DEGREES.get(rot_code, 0))
+    hmon = _normalize_hmonitor(getattr(desc1, "Monitor", 0))
+    bpc = int(getattr(desc1, "BitsPerColor", 0) or 0)
+    cs = int(getattr(desc1, "ColorSpace", 0) or 0)
+    dxgi_hdr_cs = cs in DXGI_HDR_COLOR_SPACES
+
+    raw_max = float(getattr(desc1, "MaxLuminance", 0.0) or 0.0)
+    raw_ff = float(getattr(desc1, "MaxFullFrameLuminance", 0.0) or 0.0)
+    raw_min = float(getattr(desc1, "MinLuminance", 0.0) or 0.0)
+
+    valid_max = validate_windows_reported_peak_nits(raw_max, hdr_enabled=True)
+    valid_ff = validate_windows_reported_full_frame_nits(raw_ff, hdr_enabled=True)
+    valid_min = validate_windows_reported_min_luminance_nits(raw_min, hdr_enabled=True)
+
+    return {
+        "gdi_device_name": dev_name,
+        "virtual_rect": vrect,
+        "attached_to_desktop": attached,
+        "rotation_degrees": rot_deg,
+        "hmonitor": hmon,
+        "bits_per_color": bpc if bpc > 0 else None,
+        "color_space": cs,
+        "dxgi_reports_hdr_colorspace": dxgi_hdr_cs,
+        "max_luminance_nits": round(valid_max, 2) if valid_max is not None else None,
+        "max_full_frame_luminance_nits": round(valid_ff, 2) if valid_ff is not None else None,
+        "min_luminance_nits": round(valid_min, 4) if valid_min is not None else None,
+        "raw_max_luminance_nits": raw_max if math.isfinite(raw_max) else None,
+        "raw_max_full_frame_luminance_nits": raw_ff if math.isfinite(raw_ff) else None,
+        "adapter_description": str(adapter_description or "").strip(),
+        "adapter_luid_high": int(adapter_luid_high),
+        "adapter_luid_low": int(adapter_luid_low),
+        "adapter_index": int(adapter_index),
+        "output_index": int(output_index),
+        "is_software_adapter": bool(is_software_adapter),
+    }
+
+
+def query_dxgi_output6_hdr_metadata() -> Dict[str, Dict[str, Any]]:
+    """
+    Non-blocking Windows DXGI 1.6 metadata query (`IDXGIFactory1` -> `IDXGIAdapter1` ->
+    `IDXGIOutput` -> `IDXGIOutput6::GetDesc1`). Returns a dict keyed by uppercase GDI
+    device name (e.g. `\\\\.\\DISPLAY1`). Releases all COM interfaces deterministically
+    in `finally` blocks and returns `{}` on non-Windows platforms or if DXGI is unavailable.
+    """
+    if sys.platform != "win32":
+        return {}
+
+    results: Dict[str, Dict[str, Any]] = {}
+    dxgi_factory = ctypes.c_void_p()
+    try:
+        dxgi = ctypes.windll.dxgi
+        dxgi.CreateDXGIFactory1.argtypes = [
+            ctypes.POINTER(GUID),
+            ctypes.POINTER(ctypes.c_void_p),
+        ]
+        dxgi.CreateDXGIFactory1.restype = ctypes.c_long
+
+        hr_fac = dxgi.CreateDXGIFactory1(
+            ctypes.byref(IID_IDXGIFactory1), ctypes.byref(dxgi_factory)
+        )
+        if hr_fac != 0 or not dxgi_factory.value:
+            return results
+
+        for adapter_idx in range(16):
+            adapter_ptr = ctypes.c_void_p()
+            hr_ad = _com_vtable_call(
+                dxgi_factory,
+                12,  # IDXGIFactory1::EnumAdapters1
+                ctypes.c_long,
+                [wintypes.UINT, ctypes.POINTER(ctypes.c_void_p)],
+                adapter_idx,
+                ctypes.byref(adapter_ptr),
+            )
+            if hr_ad != 0 or not adapter_ptr.value:
+                break
+            try:
+                ad_desc = DXGI_ADAPTER_DESC1()
+                ad_name = f"Adapter {adapter_idx}"
+                ad_flags = 0
+                luid_hi = 0
+                luid_lo = 0
+                if (
+                    _com_vtable_call(
+                        adapter_ptr,
+                        10,  # IDXGIAdapter1::GetDesc1
+                        ctypes.c_long,
+                        [ctypes.POINTER(DXGI_ADAPTER_DESC1)],
+                        ctypes.byref(ad_desc),
+                    )
+                    == 0
+                ):
+                    ad_name = str(ad_desc.Description).split("\x00", 1)[0].strip() or ad_name
+                    ad_flags = int(ad_desc.Flags)
+                    luid_hi = int(ad_desc.AdapterLuid.HighPart)
+                    luid_lo = int(ad_desc.AdapterLuid.LowPart)
+                is_sw = bool(ad_flags & DXGI_ADAPTER_FLAG_SOFTWARE)
+
+                for output_idx in range(16):
+                    out_ptr = ctypes.c_void_p()
+                    hr_out = _com_vtable_call(
+                        adapter_ptr,
+                        7,  # IDXGIAdapter::EnumOutputs
+                        ctypes.c_long,
+                        [wintypes.UINT, ctypes.POINTER(ctypes.c_void_p)],
+                        output_idx,
+                        ctypes.byref(out_ptr),
+                    )
+                    if hr_out != 0 or not out_ptr.value:
+                        break
+                    out6_ptr = ctypes.c_void_p()
+                    try:
+                        hr_q6 = _com_vtable_call(
+                            out_ptr,
+                            0,  # IUnknown::QueryInterface
+                            ctypes.c_long,
+                            [ctypes.POINTER(GUID), ctypes.POINTER(ctypes.c_void_p)],
+                            ctypes.byref(IID_IDXGIOutput6),
+                            ctypes.byref(out6_ptr),
+                        )
+                        if hr_q6 != 0 or not out6_ptr.value:
+                            continue
+                        desc1 = DXGI_OUTPUT_DESC1()
+                        hr_d1 = _com_vtable_call(
+                            out6_ptr,
+                            IDXGI_OUTPUT6_GET_DESC1_VTABLE_INDEX,  # IDXGIOutput6::GetDesc1
+                            ctypes.c_long,
+                            [ctypes.POINTER(DXGI_OUTPUT_DESC1)],
+                            ctypes.byref(desc1),
+                        )
+                        if hr_d1 != 0 or not desc1.AttachedToDesktop:
+                            continue
+                        parsed = parse_dxgi_output_desc1(
+                            desc1,
+                            adapter_description=ad_name,
+                            adapter_luid_high=luid_hi,
+                            adapter_luid_low=luid_lo,
+                            adapter_index=adapter_idx,
+                            output_index=output_idx,
+                            is_software_adapter=is_sw,
+                        )
+                        key = parsed["gdi_device_name"].upper()
+                        if not key:
+                            continue
+                        prev = results.get(key)
+                        if prev is None or (prev.get("is_software_adapter") and not is_sw):
+                            results[key] = parsed
+                    finally:
+                        _com_release(out6_ptr)
+                        _com_release(out_ptr)
+            finally:
+                _com_release(adapter_ptr)
+    except Exception:
+        pass
+    finally:
+        _com_release(dxgi_factory)
+    return results
+
+
 class DXGI_SAMPLE_DESC(ctypes.Structure):
     _fields_ = [("Count", wintypes.UINT), ("Quality", wintypes.UINT)]
 
@@ -2521,6 +3286,13 @@ DXGI_FORMAT_R16G16B16A16_FLOAT = 10
 DXGI_FORMAT_R10G10B10A2_UNORM = 24
 DXGI_FORMAT_R8G8B8A8_UNORM = 28
 DXGI_FORMAT_B8G8R8A8_UNORM = 87
+
+DXGI_FORMAT_NAMES: Dict[int, str] = {
+    DXGI_FORMAT_R16G16B16A16_FLOAT: "DXGI_FORMAT_R16G16B16A16_FLOAT",
+    DXGI_FORMAT_R10G10B10A2_UNORM: "DXGI_FORMAT_R10G10B10A2_UNORM",
+    DXGI_FORMAT_R8G8B8A8_UNORM: "DXGI_FORMAT_R8G8B8A8_UNORM",
+    DXGI_FORMAT_B8G8R8A8_UNORM: "DXGI_FORMAT_B8G8R8A8_UNORM",
+}
 
 D3D_DRIVER_TYPE_UNKNOWN = 0
 D3D_DRIVER_TYPE_HARDWARE = 1
@@ -2796,8 +3568,15 @@ class CapturedFrame:
     win32_monitors_snapshot: List[Win32MonitorInfo] = field(default_factory=list)
     full_width: int = 1920
     full_height: int = 1080
+    rotation: int = 1
     is_preview: bool = False
     preview_stride: int = 1
+    capture_api: str = "synthetic"
+    dxgi_format_code: int = 0
+    dxgi_format_name: str = ""
+    os_advanced_color_info: Dict[str, Any] = field(default_factory=dict)
+    windows_reported_peak_nits: Optional[float] = None
+    windows_reported_max_full_frame_nits: Optional[float] = None
     created_at_sec: float = field(default_factory=time.perf_counter)
     released: bool = False
     _tracked_bytes: int = field(default=0, init=False, repr=False)
@@ -3470,6 +4249,10 @@ def capture_screen_dxgi_hdr(
                 full_height=arr.shape[0],
                 is_preview=False,
                 preview_stride=1,
+                capture_api="PIL.ImageGrab (Diagnostic SDR Bypass)",
+                dxgi_format_code=0,
+                dxgi_format_name="SDR_8BIT_RGB",
+                os_advanced_color_info=query_windows_advanced_color_details(monitor_name),
             )
 
         if sys.platform == "win32":
@@ -3714,7 +4497,28 @@ def capture_screen_dxgi_hdr(
                     ctypes.byref(dxgi_output6),
                 )
                 dupl1_hr = None
+                captured_dxgi_hdr_meta: Dict[str, Any] = {}
                 if hr_qi6 == 0 and dxgi_output6.value:
+                    try:
+                        _desc1 = DXGI_OUTPUT_DESC1()
+                        if (
+                            _com_vtable_call(
+                                dxgi_output6,
+                                IDXGI_OUTPUT6_GET_DESC1_VTABLE_INDEX,
+                                ctypes.c_long,
+                                [ctypes.POINTER(DXGI_OUTPUT_DESC1)],
+                                ctypes.byref(_desc1),
+                            )
+                            == 0
+                        ):
+                            captured_dxgi_hdr_meta = parse_dxgi_output_desc1(
+                                _desc1,
+                                adapter_description=selected_cand.adapter_name,
+                                adapter_index=selected_cand.adapter_idx,
+                                output_index=selected_cand.output_idx,
+                            )
+                    except Exception:
+                        captured_dxgi_hdr_meta = {}
                     supported_formats = (wintypes.UINT * 3)(
                         DXGI_FORMAT_R16G16B16A16_FLOAT,
                         DXGI_FORMAT_B8G8R8A8_UNORM,
@@ -4116,6 +4920,20 @@ def capture_screen_dxgi_hdr(
                         f"(stride={preview_stride}, preview_tone_map={t_tm:.1f} ms, "
                         f"monitor='{monitor_name}', white_scale={white_scale:.3f})",
                     )
+                    adv_info = query_windows_advanced_color_details(monitor_name)
+                    if captured_dxgi_hdr_meta:
+                        adv_info["dxgi_max_luminance_nits"] = captured_dxgi_hdr_meta.get("max_luminance_nits")
+                        adv_info["dxgi_max_full_frame_luminance_nits"] = captured_dxgi_hdr_meta.get("max_full_frame_luminance_nits")
+                        adv_info["dxgi_min_luminance_nits"] = captured_dxgi_hdr_meta.get("min_luminance_nits")
+                        adv_info["dxgi_color_space"] = captured_dxgi_hdr_meta.get("color_space")
+                        adv_info["dxgi_bits_per_color"] = captured_dxgi_hdr_meta.get("bits_per_color")
+                        adv_info["windows_reported_peak_nits"] = captured_dxgi_hdr_meta.get("max_luminance_nits")
+                        adv_info["windows_reported_max_full_frame_nits"] = captured_dxgi_hdr_meta.get("max_full_frame_luminance_nits")
+                    dupl_api = (
+                        "IDXGIOutput6::DuplicateOutput1"
+                        if (hr_qi6 == 0 and dxgi_output6.value and dupl1_hr == 0)
+                        else "IDXGIOutput1::DuplicateOutput"
+                    )
                     return CapturedFrame(
                         srgb_image=preview_srgb,
                         raw_scrgb_float=f16_buf,
@@ -4123,6 +4941,12 @@ def capture_screen_dxgi_hdr(
                         full_height=tex_h,
                         is_preview=(preview_stride > 1),
                         preview_stride=preview_stride,
+                        capture_api=dupl_api,
+                        dxgi_format_code=int(tex_fmt),
+                        dxgi_format_name=DXGI_FORMAT_NAMES.get(int(tex_fmt), f"DXGI_FORMAT_{tex_fmt}"),
+                        os_advanced_color_info=adv_info,
+                        windows_reported_peak_nits=captured_dxgi_hdr_meta.get("max_luminance_nits"),
+                        windows_reported_max_full_frame_nits=captured_dxgi_hdr_meta.get("max_full_frame_luminance_nits"),
                         detected_white_scale=white_scale,
                         is_hdr_surface=True,
                         virtual_rect=monitor_rect or (0, 0, tex_w, tex_h),
@@ -4168,6 +4992,12 @@ def capture_screen_dxgi_hdr(
                         f"{(time.perf_counter() - t_capture_start) * 1000.0:.1f} ms "
                         f"(monitor='{monitor_name}')",
                     )
+                    adv_info = query_windows_advanced_color_details(monitor_name)
+                    dupl_api = (
+                        "IDXGIOutput6::DuplicateOutput1"
+                        if (hr_qi6 == 0 and dxgi_output6.value and dupl1_hr == 0)
+                        else "IDXGIOutput1::DuplicateOutput"
+                    )
                     return CapturedFrame(
                         srgb_image=rgb_img,
                         raw_scrgb_float=None,
@@ -4175,6 +5005,10 @@ def capture_screen_dxgi_hdr(
                         full_height=tex_h,
                         is_preview=False,
                         preview_stride=1,
+                        capture_api=dupl_api,
+                        dxgi_format_code=int(tex_fmt),
+                        dxgi_format_name=DXGI_FORMAT_NAMES.get(int(tex_fmt), f"DXGI_FORMAT_{tex_fmt}"),
+                        os_advanced_color_info=adv_info,
                         detected_white_scale=white_scale,
                         is_hdr_surface=False,
                         virtual_rect=monitor_rect or (0, 0, tex_w, tex_h),
@@ -4478,6 +5312,7 @@ if HAS_QT:
             gamma_fix: bool,
             boost_whites: bool,
             cancel_event: Optional[threading.Event] = None,
+            params: Optional[ToneMapParameters] = None,
         ) -> None:
             super().__init__()
             self.signals = signals
@@ -4491,6 +5326,7 @@ if HAS_QT:
             self.gamma_fix = gamma_fix
             self.boost_whites = boost_whites
             self.cancel_event = cancel_event
+            self.params = params
             _adjust_active_tone_workers(1)
 
         def _safe_emit_done(self, rgb: Optional[np.ndarray]) -> None:
@@ -4525,6 +5361,7 @@ if HAS_QT:
                     max_headroom=self.headroom,
                     auto_hdr_gamma22_fix=self.gamma_fix,
                     boost_sdr_whites=self.boost_whites,
+                    params=self.params,
                 )
                 if self.cancel_event is not None and self.cancel_event.is_set():
                     DIAG_LOG.log(
@@ -5172,9 +6009,13 @@ class AquaOpticalFieldRenderer:
         grid_w: int = 416,
         grid_h: int = 32,
         aspect: float = _AQUA3_ASPECT,
+        *,
+        lazy_init: bool = False,
     ) -> None:
         self.grid_w = max(48, int(grid_w))
         self.grid_h = max(16, int(grid_h))
+        self.aspect = np.float32(max(1.2, float(aspect)))
+        self._grids_initialized: bool = False
         self._backdrop_source_qimg: Optional["QImage"] = None
         self._readability_zones_key: Optional[
             Tuple[Tuple[float, float, float, float, float], ...]
@@ -5184,7 +6025,8 @@ class AquaOpticalFieldRenderer:
         self._bg_r: Optional[np.ndarray] = None
         self._bg_g: Optional[np.ndarray] = None
         self._bg_b: Optional[np.ndarray] = None
-        self._init_grids(self.grid_w, self.grid_h, aspect)
+        if not lazy_init:
+            self._init_grids(self.grid_w, self.grid_h, aspect)
 
     @property
     def _backdrop_rgb(self) -> Optional[np.ndarray]:
@@ -5235,7 +6077,8 @@ class AquaOpticalFieldRenderer:
             phys_aspect = max(1.2, min(8.0, true_aspect * 0.90))
 
         if (
-            gw != self.grid_w
+            not getattr(self, "_grids_initialized", True)
+            or gw != self.grid_w
             or gh != self.grid_h
             or abs(float(self.aspect) - phys_aspect) > 0.35
         ):
@@ -5252,6 +6095,7 @@ class AquaOpticalFieldRenderer:
         self, gw: int, gh: int, aspect: float = _AQUA3_ASPECT
     ) -> None:
         f32 = np.float32
+        self._grids_initialized = True
         self.grid_w = max(48, int(gw))
         self.grid_h = max(16, int(gh))
         self.aspect = f32(max(1.2, float(aspect)))
@@ -5976,9 +6820,24 @@ if HAS_QT:
 
         _instance: Optional["AeroAnimationDirector"] = None
 
+        @staticmethod
+        def _qobject_alive(obj: Any) -> bool:
+            if obj is None:
+                return False
+            try:
+                from PyQt6 import sip  # type: ignore
+                if hasattr(sip, "isdeleted"):
+                    return not bool(sip.isdeleted(obj))
+            except RuntimeError:
+                return False
+            except ImportError:
+                pass
+            return True
+
         @classmethod
         def instance(cls) -> "AeroAnimationDirector":
-            if cls._instance is None:
+            inst = cls._instance
+            if inst is None or not cls._qobject_alive(inst):
                 cls._instance = cls()
             return cls._instance
 
@@ -5993,10 +6852,71 @@ if HAS_QT:
             self._transparency: int = 72  # 10..95% transparent (default 72% crystal-clear)
             self._theme: str = "ocean_current"
             self._surfaces: List[weakref.ReferenceType] = []
+            self._shutting_down: bool = False
+            self._about_to_quit_connected: bool = False
+            self._interaction_paused: bool = False
 
             self._timer = QTimer(self)
             self._timer.setInterval(33)  # ~30.3 FPS target for continuous water movement
             self._timer.timeout.connect(self._on_tick)
+            self._ensure_about_to_quit_hook()
+
+        def _ensure_about_to_quit_hook(self) -> None:
+            if self._about_to_quit_connected:
+                return
+            try:
+                app = QApplication.instance()
+                if app is not None and hasattr(app, "aboutToQuit"):
+                    app.aboutToQuit.connect(self.shutdown)
+                    self._about_to_quit_connected = True
+            except RuntimeError:
+                pass
+
+        def _timer_alive(self) -> bool:
+            if getattr(self, "_shutting_down", False):
+                return False
+            if not self._qobject_alive(self):
+                return False
+            timer = getattr(self, "_timer", None)
+            if not self._qobject_alive(timer):
+                return False
+            return True
+
+        def _safe_timer_is_active(self) -> bool:
+            if not self._timer_alive():
+                return False
+            try:
+                return bool(self._timer.isActive())
+            except RuntimeError:
+                return False
+
+        def _safe_timer_start(self) -> bool:
+            if not self._timer_alive():
+                return False
+            try:
+                self._timer.start()
+                return True
+            except RuntimeError:
+                return False
+
+        def _safe_timer_stop(self) -> bool:
+            timer = getattr(self, "_timer", None)
+            if not self._qobject_alive(self) or not self._qobject_alive(timer):
+                return False
+            try:
+                if timer.isActive():
+                    timer.stop()
+                    return True
+                timer.stop()
+                return False
+            except RuntimeError:
+                return False
+
+        def shutdown(self) -> None:
+            """Orderly shutdown hook invoked before QCoreApplication teardown destroys C++ QTimers."""
+            self._shutting_down = True
+            self._safe_timer_stop()
+            self._surfaces.clear()
 
         @property
         def safe_mode(self) -> bool:
@@ -6096,28 +7016,28 @@ if HAS_QT:
                 return self._elapsed.nsecsElapsed() * 1e-9
             return time.perf_counter()
 
-        def _timer_alive(self) -> bool:
-            """Avoid touching a Qt timer whose native QObject was destroyed at shutdown.
-
-            Python may still hold this director while Qt is tearing down widgets. The
-            timer's wrapper can remain reachable even after its C++ object is gone.
-            """
-            try:
-                from PyQt6 import sip
-                return self._timer is not None and not sip.isdeleted(self._timer)
-            except RuntimeError:
-                return False
-
         def is_timer_active(self) -> bool:
-            return self._timer_alive() and self._timer.isActive()
+            return self._safe_timer_is_active()
 
         def count_active_timers(self) -> int:
             """Returns the exact number of active QTimers and QVariantAnimations across registered UI surfaces."""
-            count = 1 if self.is_timer_active() else 0
+            count = 1 if self._safe_timer_is_active() else 0
             for ref in list(self._surfaces):
                 w = ref()
-                if self._surface_alive(w) and w.isVisible():
-                    for child in w.findChildren(QWidget):
+                if self._surface_alive(w):
+                    try:
+                        vis = w.isVisible()
+                    except RuntimeError:
+                        continue
+                    if not vis:
+                        continue
+                    try:
+                        children = w.findChildren(QWidget)
+                    except RuntimeError:
+                        continue
+                    for child in children:
+                        if not self._surface_alive(child):
+                            continue
                         for attr in (
                             "_hover_anim",
                             "_jelly_anim",
@@ -6125,15 +7045,19 @@ if HAS_QT:
                             "_thumb_anim",
                         ):
                             anim = getattr(child, attr, None)
-                            if (
-                                anim is not None
-                                and anim.state()
-                                == QVariantAnimation.State.Running
-                            ):
-                                count += 1
+                            if self._qobject_alive(anim):
+                                try:
+                                    if anim.state() == QVariantAnimation.State.Running:
+                                        count += 1
+                                except RuntimeError:
+                                    pass
                         rt = getattr(child, "_ripple_timer", None)
-                        if rt is not None and rt.isActive():
-                            count += 1
+                        if self._qobject_alive(rt):
+                            try:
+                                if rt.isActive():
+                                    count += 1
+                            except RuntimeError:
+                                pass
             return count
 
         def set_intensity(self, level: str) -> None:
@@ -6150,25 +7074,23 @@ if HAS_QT:
                         w._water_dirty = True
                     if self.scale <= 0.0 and hasattr(w, "on_animations_disabled"):
                         w.on_animations_disabled()
-                    if w.isVisible():
-                        if hasattr(w, "on_animation_tick"):
-                            w.on_animation_tick()
-                        else:
-                            w.update()
+                    try:
+                        if w.isVisible():
+                            if hasattr(w, "on_animation_tick"):
+                                w.on_animation_tick()
+                            else:
+                                w.update()
+                    except RuntimeError:
+                        pass
 
-        @staticmethod
-        def _surface_alive(widget: Any) -> bool:
-            if widget is None:
-                return False
-            try:
-                from PyQt6 import sip
-                return not sip.isdeleted(widget)
-            except RuntimeError:
-                return False
-            except ImportError:
-                return True
+        @classmethod
+        def _surface_alive(cls, widget: Any) -> bool:
+            return cls._qobject_alive(widget)
 
         def register_surface(self, widget: QWidget) -> None:
+            if getattr(self, "_shutting_down", False) or not self._surface_alive(widget):
+                return
+            self._ensure_about_to_quit_hook()
             for ref in list(self._surfaces):
                 w = ref()
                 if w is widget:
@@ -6182,53 +7104,72 @@ if HAS_QT:
             self._surfaces = [
                 ref for ref in self._surfaces if self._surface_alive(ref()) and ref() is not widget
             ]
+            if not self._timer_alive():
+                return
+            self._sync_timer()
+
+        def request_activity(self, duration_sec: float = 0.65) -> None:
+            """Ensures the shared 30 FPS Frutiger Aero animation timer is active when surfaces are visible."""
+            if self.scale <= 0.0 or self._interaction_paused or not self._timer_alive():
+                return
+            self._sync_timer()
+
+        def set_interaction_paused(self, paused: bool) -> None:
+            """Pauses decorative toolbar animation ticks only during active pointer drags for minimum input latency."""
+            paused_b = bool(paused)
+            if self._interaction_paused == paused_b:
+                return
+            self._interaction_paused = paused_b
             self._sync_timer()
 
         def notify_visibility_changed(self) -> None:
+            if not self._timer_alive():
+                return
             self._sync_timer()
 
         def stop_all(self) -> None:
-            if self._timer_alive():
-                self._timer.stop()
+            self._safe_timer_stop()
             for ref in list(self._surfaces):
                 w = ref()
                 if self._surface_alive(w) and hasattr(w, "on_animations_disabled"):
-                    w.on_animations_disabled()
+                    try:
+                        w.on_animations_disabled()
+                    except RuntimeError:
+                        pass
 
         def _sync_timer(self) -> None:
-            # Closing a QApplication can delete the underlying QTimer before all
-            # widgets have finished emitting hideEvent / visibility notifications.
             if not self._timer_alive():
                 return
-            if self.scale <= 0.0:
-                if self._timer.isActive():
-                    self._timer.stop()
+            if self.scale <= 0.0 or self._interaction_paused:
+                if self._safe_timer_stop():
                     DIAG_LOG.log_animation_state(
-                        f"Stopped shared animation timer (scale=0.0, safe_mode={self._safe_mode}, "
-                        f"disable_continuous={self._disable_continuous})"
+                        f"Stopped shared animation timer (scale={self.scale:.2f}, paused={self._interaction_paused})"
                     )
                 return
 
             has_visible = False
             alive: List[weakref.ReferenceType] = []
-            for ref in self._surfaces:
+            for ref in list(self._surfaces):
                 w = ref()
                 if self._surface_alive(w):
+                    try:
+                        vis = bool(w.isVisible())
+                    except RuntimeError:
+                        continue
                     alive.append(ref)
-                    if w.isVisible():
+                    if vis:
                         has_visible = True
             self._surfaces = alive
 
             if has_visible:
-                if not self._timer.isActive():
-                    self._timer.start()
-                    DIAG_LOG.log_animation_state(
-                        f"Started shared 30 FPS animation timer (intensity={self._intensity}, "
-                        f"surfaces={len(self._surfaces)})"
-                    )
+                if not self._safe_timer_is_active():
+                    if self._safe_timer_start():
+                        DIAG_LOG.log_animation_state(
+                            f"Started shared 30 FPS animation timer (intensity={self._intensity}, "
+                            f"surfaces={len(self._surfaces)})"
+                        )
             else:
-                if self._timer.isActive():
-                    self._timer.stop()
+                if self._safe_timer_stop():
                     DIAG_LOG.log_animation_state(
                         "Paused shared animation timer (no visible surfaces; idle in tray)"
                     )
@@ -6236,26 +7177,33 @@ if HAS_QT:
         def _on_tick(self) -> None:
             if not self._timer_alive():
                 return
-            if self.scale <= 0.0:
-                self._timer.stop()
+            if self.scale <= 0.0 or self._interaction_paused:
+                self._safe_timer_stop()
                 return
 
             PERF_TELEMETRY.record_director_tick(self.elapsed_seconds())
             any_visible = False
             alive: List[weakref.ReferenceType] = []
-            for ref in self._surfaces:
+            for ref in list(self._surfaces):
                 w = ref()
                 if self._surface_alive(w):
+                    try:
+                        vis = bool(w.isVisible())
+                    except RuntimeError:
+                        continue
                     alive.append(ref)
-                    if w.isVisible():
+                    if vis:
                         any_visible = True
-                        if hasattr(w, "on_animation_tick"):
-                            w.on_animation_tick()
-                        else:
-                            w.update()
+                        try:
+                            if hasattr(w, "on_animation_tick"):
+                                w.on_animation_tick()
+                            else:
+                                w.update()
+                        except RuntimeError:
+                            pass
             self._surfaces = alive
             if not any_visible:
-                self._timer.stop()
+                self._safe_timer_stop()
 
 
     def draw_frutiger_glass_base(
@@ -7183,16 +8131,24 @@ if HAS_QT:
 
         def reset_animation_state(self) -> None:
             """Immediately stops active animations/ripples and returns the button to resting geometry."""
-            self._hover_anim.stop()
-            self._jelly_anim.stop()
-            self._ripple_timer.stop()
+            for obj_attr in ("_hover_anim", "_jelly_anim", "_ripple_timer"):
+                obj = getattr(self, obj_attr, None)
+                if AeroAnimationDirector._qobject_alive(obj):
+                    try:
+                        obj.stop()
+                    except RuntimeError:
+                        pass
             self._ripples.clear()
             self._jelly_strain = 0.0
             self._jelly_velocity = 0.0
             self._jelly_mode = "idle"
             self._hover_progress = 1.0 if self._hovered else 0.0
             self._hover_sweep = self._hover_progress
-            self.update()
+            if AeroAnimationDirector._qobject_alive(self):
+                try:
+                    self.update()
+                except RuntimeError:
+                    pass
 
         def hideEvent(self, event) -> None:
             self._hovered = False
@@ -8262,16 +9218,24 @@ if HAS_QT:
 
         def reset_animation_state(self) -> None:
             """Immediately stops slider thumb/ripple animations and returns thumb to resting shape."""
-            self._energy_anim.stop()
-            self._thumb_anim.stop()
-            self._ripple_timer.stop()
+            for obj_attr in ("_energy_anim", "_thumb_anim", "_ripple_timer"):
+                obj = getattr(self, obj_attr, None)
+                if AeroAnimationDirector._qobject_alive(obj):
+                    try:
+                        obj.stop()
+                    except RuntimeError:
+                        pass
             self._thumb_ripples.clear()
             self._thumb_strain = 0.0
             self._thumb_velocity = 0.0
             self._thumb_mode = "idle"
             self._drag_wake_delta = 0.0
             self._energy = 0.45 if self._hovered else 0.0
-            self.update()
+            if AeroAnimationDirector._qobject_alive(self):
+                try:
+                    self.update()
+                except RuntimeError:
+                    pass
 
         def hideEvent(self, event) -> None:
             self._hovered = False
@@ -8608,7 +9572,7 @@ if HAS_QT:
 
             # High-resolution aspect-true 2D optical water, caustic & refraction synthesizer
             self._optical_renderer = AquaOpticalFieldRenderer(
-                grid_w=416, grid_h=32, aspect=_AQUA3_ASPECT
+                grid_w=416, grid_h=32, aspect=_AQUA3_ASPECT, lazy_init=True
             )
 
             # Bounded list of localized water disturbances from nearby button/slider clicks
@@ -8657,6 +9621,7 @@ if HAS_QT:
                 )
             )
             self._water_dirty = True
+            director.request_activity(0.68)
             self.update()
 
         def invalidate_backdrop(self) -> None:
@@ -8667,6 +9632,20 @@ if HAS_QT:
             self._cached_water_frame = None
             self._water_dirty = True
             self.update()
+
+        def invalidate_backdrop_if_needed(self, *, force: bool = False) -> bool:
+            """Only invalidates the cached frosted backdrop when geometry actually changed or forced."""
+            cg = self.geometry()
+            cur_key = (cg.x(), cg.y(), cg.width(), cg.height())
+            cached_key = (
+                (self._cached_geom.x(), self._cached_geom.y(), self._cached_geom.width(), self._cached_geom.height())
+                if self._cached_geom is not None
+                else None
+            )
+            if not force and cached_key == cur_key and self._cached_static_base is not None:
+                return False
+            self.invalidate_backdrop()
+            return True
 
         def on_animation_tick(self) -> None:
             """
@@ -8706,6 +9685,8 @@ if HAS_QT:
             self._cached_static_base = None
             self._cached_water_frame = None
             self._water_dirty = True
+            self._backdrop_provider = None
+            self._parent_patch_provider = None
             self._optical_renderer.clear_backdrop()
 
         def on_transparency_changed(self) -> None:
@@ -8740,7 +9721,7 @@ if HAS_QT:
             dpr = float(self.devicePixelRatioF()) if hasattr(self, "devicePixelRatioF") else 1.0
             self._optical_renderer.ensure_geometry(w, h, dpr=dpr)
 
-            if self._cached_frosted is None:
+            if self._cached_frosted is None and self._backdrop_provider is not None:
                 self._cached_frosted = self._backdrop_provider(geom)
             if self._cached_parent_patch is None and self._parent_patch_provider is not None:
                 self._cached_parent_patch = self._parent_patch_provider(geom)
@@ -9042,7 +10023,39 @@ class AnnotationItem:
     fill_bbox: Optional[Tuple[int, int, int, int]] = None
     logical_bbox: Optional[Tuple[float, float, float, float]] = None
     compressed_mask: bytes = b""
+    mask: Optional[np.ndarray] = None
     _cached_qimage: Any = field(default=None, init=False, repr=False, compare=False)
+
+    def to_dict(self) -> Dict[str, Any]:
+        from hdrstudio.document import serialize_single_annotation_item
+        return serialize_single_annotation_item(self)
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any], *, strict: bool = False) -> "AnnotationItem":
+        from history.storage import _deserialize_annotation_item
+        res = _deserialize_annotation_item(data, strict=strict)
+        if isinstance(res, cls):
+            return res
+        return cls(
+            tool=res.tool,
+            color=res.color,
+            thickness=res.thickness,
+            points=list(res.points),
+            text=res.text,
+            opacity=res.opacity,
+            tolerance=res.tolerance,
+            font_size=res.font_size,
+            blur_radius=res.blur_radius,
+            pixel_size=res.pixel_size,
+            shape_mode=res.shape_mode,
+            callout_number=res.callout_number,
+            callout_radius=res.callout_radius,
+            outline_color=res.outline_color,
+            fill_bbox=res.fill_bbox,
+            logical_bbox=res.logical_bbox,
+            compressed_mask=res.compressed_mask,
+            mask=res.mask,
+        )
     _cached_cache_key: Any = field(default=None, init=False, repr=False, compare=False)
     _cached_effect_rgb: Any = field(default=None, init=False, repr=False, compare=False)
     _cached_effect_key: Any = field(default=None, init=False, repr=False, compare=False)
@@ -9606,62 +10619,24 @@ def _compute_item_crop_bbox_and_mask(
 ) -> Optional[Tuple[int, int, int, int, Optional[np.ndarray]]]:
     """
     Computes the clipped integer bounding box `(ix0, iy0, ix1, iy1)` in crop-local
-    coordinates `(0..cw, 0..ch)` for a Blur, Pixelate, or Redact `AnnotationItem`.
-    When `mode == "brush"`, also rasterizes a tight `(iy1 - iy0, ix1 - ix0)` uint8 mask
-    for the brush path; when `mode == "rect"`, returns `mask = None` (full box coverage).
+    coordinates `(0..cw, 0..ch)` and optional `(iy1 - iy0, ix1 - ix0)` `uint8` brush mask
+    using the shared `compute_filter_crop_bbox_and_mask` implementation from `hdrstudio.hdr_compositor`.
     """
     if not item.points:
         return None
-    family, mode = item.effective_tool_kind()
+    from hdrstudio.hdr_compositor import compute_filter_crop_bbox_and_mask
+    _family, mode = item.effective_tool_kind()
     pts_crop = [(float(p[0]) * sx - cx, float(p[1]) * sy - cy) for p in item.points]
     scale_avg = max(0.25, 0.5 * (sx + sy))
-    brush_diam = max(4, int(round(clamp_stroke_thickness(item.thickness) * scale_avg)))
-
-    if mode == "rect":
-        if len(pts_crop) < 2:
-            return None
-        p1, p2 = pts_crop[0], pts_crop[-1]
-        rx0 = int(math.floor(min(p1[0], p2[0])))
-        ry0 = int(math.floor(min(p1[1], p2[1])))
-        rx1 = int(math.ceil(max(p1[0], p2[0])))
-        ry1 = int(math.ceil(max(p1[1], p2[1])))
-        ix0 = max(0, min(cw, rx0))
-        iy0 = max(0, min(ch, ry0))
-        ix1 = max(0, min(cw, rx1))
-        iy1 = max(0, min(ch, ry1))
-        if ix1 <= ix0 or iy1 <= iy0:
-            return None
-        return (ix0, iy0, ix1, iy1, None)
-
-    # Freehand brush mode ("brush")
-    rad = max(2, (brush_diam + 1) // 2)
-    xs = [p[0] for p in pts_crop]
-    ys = [p[1] for p in pts_crop]
-    ix0 = max(0, min(cw, int(math.floor(min(xs) - rad - 2))))
-    iy0 = max(0, min(ch, int(math.floor(min(ys) - rad - 2))))
-    ix1 = max(0, min(cw, int(math.ceil(max(xs) + rad + 2))))
-    iy1 = max(0, min(ch, int(math.ceil(max(ys) + rad + 2))))
-    if ix1 <= ix0 or iy1 <= iy0:
-        return None
-
-    from PIL import ImageDraw
-
-    bw = ix1 - ix0
-    bh = iy1 - iy0
-    mask_img = Image.new("L", (bw, bh), 0)
-    mdraw = ImageDraw.Draw(mask_img)
-    local_pts = [(px - ix0, py - iy0) for px, py in pts_crop]
-    if len(local_pts) == 1:
-        px0, py0 = local_pts[0]
-        mdraw.ellipse([px0 - rad, py0 - rad, px0 + rad, py0 + rad], fill=255)
-    else:
-        mdraw.line(local_pts, fill=255, width=brush_diam, joint="curve")
-        for px0, py0 in local_pts:
-            mdraw.ellipse([px0 - rad, py0 - rad, px0 + rad, py0 + rad], fill=255)
-    mask_arr = np.asarray(mask_img, dtype=np.uint8)
-    if family in ("redact", "blur", "pixelate"):
-        mask_arr = np.where(mask_arr > 0, np.uint8(255), np.uint8(0))
-    return (ix0, iy0, ix1, iy1, mask_arr)
+    return compute_filter_crop_bbox_and_mask(
+        pts_crop,
+        cw,
+        ch,
+        mode=mode,
+        thickness=clamp_stroke_thickness(item.thickness),
+        scale_avg=scale_avg,
+        explicit_mask=getattr(item, "mask", None),
+    )
 
 
 def apply_region_blur_rgb(
@@ -9964,8 +10939,10 @@ def composite_annotations_pil(
     blur, world-grid pixelation, permanent redaction, and numbered callouts)
     onto a copy of `base_rgb` (or a cropped sub-region `crop_rect = (cx, cy, cw, ch)`).
     Never mutates `base_rgb`.
-    Also enforces irreversible redaction flattening at the end of export so redacted
-    regions contain ONLY the solid replacement color.
+    Permanent redaction overwrites covered underlying pixels opaquely with the solid
+    replacement color so redacted regions are completely independent of the underlying
+    capture bytes (zero source disclosure); vector annotations intentionally drawn
+    above a redaction layer render on top in layer order without exposing underlying pixels.
     Returns `(composited_rgb_uint8, vector_strokes_alpha_uint8)`.
     """
     from PIL import ImageDraw
@@ -10213,7 +11190,7 @@ def _unique_screenshot_path(save_dir: Path, prefix: str = DEFAULT_SCREENSHOT_PRE
             counter += 1
 
 
-def _claim_non_overwriting_destination(preferred_dest: Path) -> Path:
+def _claim_non_overwriting_destination(preferred_dest: Path) -> Tuple[Path, Tuple[int, int]]:
     """
     Atomically claims a destination file path on disk using `os.O_CREAT | os.O_EXCL`
     so two concurrent threads or processes can NEVER overwrite an existing screenshot.
@@ -10234,12 +11211,15 @@ def _claim_non_overwriting_destination(preferred_dest: Path) -> Path:
                 os.O_CREAT | os.O_EXCL | os.O_WRONLY,
                 0o666,
             )
-            os.close(fd)
+            try:
+                st = os.fstat(fd)
+            finally:
+                os.close(fd)
             with _SCREENSHOT_PATH_LOCK:
                 _RESERVED_SCREENSHOT_PATHS.add(
                     os.path.normcase(str(candidate.resolve()))
                 )
-            return candidate
+            return candidate, (st.st_dev, st.st_ino)
         except FileExistsError:
             candidate = parent_dir / f"{base_stem}_{counter}{suffix}"
             counter += 1
@@ -10327,10 +11307,14 @@ def save_pixmap_or_image_atomically(
         except OSError:
             pass
 
+        claimed_dev_ino: Optional[Tuple[int, int]] = None
         if allow_overwrite:
             final_dest = dest
         else:
-            claimed_dest = _claim_non_overwriting_destination(dest)
+            claimed_dest, claimed_dev_ino = _claim_non_overwriting_destination(dest)
+            current = claimed_dest.lstat()
+            if (current.st_dev, current.st_ino) != claimed_dev_ino or current.st_size != 0:
+                raise FileExistsError(f"Screenshot destination changed before saving: {claimed_dest}")
             final_dest = claimed_dest
 
         os.replace(str(tmp_path), str(final_dest))
@@ -10341,10 +11325,12 @@ def save_pixmap_or_image_atomically(
                 tmp_path.unlink()
         except OSError:
             pass
-        if claimed_dest is not None:
+        if claimed_dest is not None and claimed_dev_ino is not None:
             try:
-                if claimed_dest.exists() and claimed_dest.stat().st_size == 0:
-                    claimed_dest.unlink()
+                if not claimed_dest.is_symlink():
+                    _st_cur = os.lstat(claimed_dest)
+                    if int(_st_cur.st_size) == 0 and (int(_st_cur.st_dev), int(_st_cur.st_ino)) == claimed_dev_ino:
+                        claimed_dest.unlink(missing_ok=True)
             except OSError:
                 pass
         raise
@@ -10429,7 +11415,488 @@ def save_screenshot_to_directory(
     )
 
 
+_EXPORT_WORKER_LOCK = threading.Lock()
+_EXPORT_JOB_SEQ: int = 0
+_ACTIVE_EXPORT_SNAPSHOTS: set = set()
+_HEADLESS_EXPORT_THREADS: List[threading.Thread] = []
+
+
+def extract_thread_safe_sdr_rgb_array(image_obj: Any) -> np.ndarray:
+    """
+    Converts a GUI-thread `QPixmap`, `QImage`, `PIL.Image`, or `np.ndarray` into a
+    standalone, contiguous `(H, W, 3)` `uint8` RGB NumPy array on the calling thread.
+    Guarantees that background export worker threads never touch `QPixmap` or `QWidget`.
+    """
+    if HAS_QT and isinstance(image_obj, (QPixmap, QImage)):
+        if image_obj.isNull():
+            raise RuntimeError("Rendered screenshot image is empty (null QPixmap/QImage).")
+        qimg = (
+            image_obj.toImage()
+            if isinstance(image_obj, QPixmap)
+            else image_obj
+        ).convertToFormat(QImage.Format.Format_RGB888)
+        w = int(qimg.width())
+        h = int(qimg.height())
+        bpl = int(qimg.bytesPerLine())
+        ptr = qimg.bits()
+        ptr.setsize(h * bpl)
+        raw_2d = np.frombuffer(ptr, dtype=np.uint8).reshape((h, bpl))
+        return np.ascontiguousarray(raw_2d[:, : w * 3].reshape((h, w, 3)).copy())
+    if isinstance(image_obj, Image.Image):
+        return np.ascontiguousarray(np.asarray(image_obj.convert("RGB"), dtype=np.uint8)).copy()
+    if isinstance(image_obj, np.ndarray):
+        return np.ascontiguousarray(image_obj[:, :, :3], dtype=np.uint8).copy()
+    raise TypeError(f"Unsupported image object type for background export snapshot: {type(image_obj)!r}")
+
+
+@dataclass(eq=False)
+class ExportJobSnapshot:
+    """
+    Self-contained, thread-safe snapshot of all data needed for a background HDR/Dual/SDR export.
+    Kept alive in `_ACTIVE_EXPORT_SNAPSHOTS` until the background worker completes and the
+    GUI thread finalizes the export.
+    """
+    job_id: int
+    export_format: str
+    save_dir: str
+    prefix: str
+    sdr_rgb_array: Optional[np.ndarray]
+    hdr_doc: Optional[HdrCaptureDocument]
+    exr_pixel_type: str = "HALF"
+    exr_compression: str = "zip"
+    redaction_boxes_crop: List[Tuple[int, int, int, int, str, Optional[np.ndarray]]] = field(default_factory=list)
+    explicit_base_path: Optional[Path] = None
+    conflict_policy: str = "fail"
+    overwrite_approved_paths: Tuple[Path, ...] = ()
+    overwrite_approved_identities: Optional[Dict[str, Tuple[str, int]]] = None
+    copy_to_clipboard: bool = False
+    workflow_mode: str = "region"
+    frozen_tone_map_params: Optional[ToneMapParameters] = None
+    frozen_annotations_snapshot: List[Dict[str, Any]] = field(default_factory=list)
+    frozen_annotation_white_nits: float = 203.0
+    worker_started_event: Optional[threading.Event] = None
+    worker_proceed_event: Optional[threading.Event] = None
+    artificial_io_delay_sec: float = 0.0
+    cancel_event: threading.Event = field(default_factory=threading.Event)
+    done_event: threading.Event = field(default_factory=threading.Event)
+    result: Optional[DualExportResult] = None
+    error: Optional[BaseException] = None
+    durable_callbacks: Tuple[Callable[[DualExportResult], None], ...] = ()
+    post_commit_before_callbacks_hook: Optional[Callable[[Any, DualExportResult], None]] = None
+    commit_phase_hook: Optional[Callable[[int, Path, Path], None]] = None
+    export_transaction_id: str = ""
+    _durable_callbacks_lock: threading.Lock = field(default_factory=threading.Lock)
+    _state_lock: threading.Lock = field(default_factory=threading.Lock)
+    _succeeded_callback_indices: set = field(default_factory=set)
+    durable_callbacks_executed: bool = False
+    durable_callbacks_attempts: int = 0
+    durable_callback_errors: List[str] = field(default_factory=list)
+    last_durable_callback_error: Optional[BaseException] = None
+    gui_thread_ident: int = field(default_factory=threading.get_ident)
+    worker_thread_ident: Optional[int] = None
+    started_at_perf: float = 0.0
+    finished_at_perf: float = 0.0
+    finalized_on_gui: bool = False
+    files_committed: bool = False
+    late_cancel_after_commit: bool = False
+    lifecycle_state: str = ExportLifecycleState.INITIALIZING
+    state_history: List[str] = field(default_factory=lambda: [ExportLifecycleState.INITIALIZING])
+
+    def _transition_state(self, new_state: str) -> str:
+        with self._state_lock:
+            self.lifecycle_state = new_state
+            if not self.state_history or self.state_history[-1] != new_state:
+                self.state_history.append(new_state)
+            if self.result is not None:
+                self.result.lifecycle_state = new_state
+            return new_state
+
+    @property
+    def is_cancellable(self) -> bool:
+        with self._state_lock:
+            return (
+                not self.files_committed
+                and self.lifecycle_state in ExportLifecycleState.CANCELLABLE_STATES
+            )
+
+    @property
+    def is_fully_completed(self) -> bool:
+        return bool(
+            self.files_committed
+            and self.durable_callbacks_executed
+            and self.lifecycle_state == ExportLifecycleState.COMPLETED
+            and self.result is not None
+            and self.result.is_fully_completed
+        )
+
+    def run_durable_callbacks_once(self) -> bool:
+        res = self.result
+        if res is None or not res.ok or res.cancelled:
+            return False
+        with self._durable_callbacks_lock:
+            if self.durable_callbacks_executed:
+                return True
+            self.durable_callbacks_attempts += 1
+            res.history_attempts = self.durable_callbacks_attempts
+            self._transition_state(ExportLifecycleState.PERSISTING_HISTORY)
+            if self.cancel_event.is_set():
+                self.late_cancel_after_commit = True
+                res.late_cancel_ignored = True
+            if not self.durable_callbacks:
+                self.durable_callbacks_executed = True
+                self.last_durable_callback_error = None
+                res.history_persisted = True
+                res.history_persistence_error = ""
+                res.history_retry_pending = False
+                self._transition_state(ExportLifecycleState.COMPLETED)
+                return True
+            all_ok = True
+            current_errors: List[str] = []
+            for idx, cb in enumerate(self.durable_callbacks):
+                if idx in self._succeeded_callback_indices:
+                    continue
+                try:
+                    cb(res)
+                    self._succeeded_callback_indices.add(idx)
+                except Exception as exc:
+                    all_ok = False
+                    self.last_durable_callback_error = exc
+                    err_msg = f"{type(exc).__name__}: {exc}"
+                    current_errors.append(err_msg)
+                    self.durable_callback_errors.append(err_msg)
+            if self.cancel_event.is_set():
+                self.late_cancel_after_commit = True
+                res.late_cancel_ignored = True
+            if all_ok and len(self._succeeded_callback_indices) == len(self.durable_callbacks):
+                self.durable_callbacks_executed = True
+                self.last_durable_callback_error = None
+                res.history_persisted = True
+                res.history_persistence_error = ""
+                res.history_retry_pending = False
+                self._transition_state(ExportLifecycleState.COMPLETED)
+                return True
+            else:
+                self.durable_callbacks_executed = False
+                res.history_persisted = False
+                res.history_persistence_error = "; ".join(current_errors)
+                res.history_retry_pending = True
+                self._transition_state(ExportLifecycleState.HISTORY_PENDING_RETRY)
+                return False
+
+    def execute_on_worker(self) -> None:
+        """Executes the export off the Qt GUI thread using only thread-safe snapshot data."""
+        self.worker_thread_ident = threading.get_ident()
+        self.started_at_perf = time.perf_counter()
+        if self.worker_started_event is not None:
+            self.worker_started_event.set()
+        try:
+            if self.worker_proceed_event is not None:
+                while not self.worker_proceed_event.wait(timeout=0.005):
+                    if self.cancel_event.is_set():
+                        raise InterruptedError("Background export was cancelled while waiting on barrier.")
+
+            rem = float(self.artificial_io_delay_sec)
+            while rem > 0.0:
+                if self.cancel_event.is_set():
+                    raise InterruptedError("Background export was cancelled.")
+                step = min(0.005, rem)
+                time.sleep(step)
+                rem -= step
+
+            if self.cancel_event.is_set():
+                raise InterruptedError("Background export was cancelled before start.")
+
+            eff_frozen_tm = (
+                self.frozen_tone_map_params
+                or (self.hdr_doc.tone_map_params.clamped() if self.hdr_doc is not None else None)
+            )
+            eff_frozen_anns = (
+                copy.deepcopy(self.frozen_annotations_snapshot)
+                if self.frozen_annotations_snapshot
+                else (copy.deepcopy(self.hdr_doc.annotations_snapshot) if self.hdr_doc is not None else [])
+            )
+            eff_frozen_nits = float(
+                self.frozen_annotation_white_nits
+                if self.frozen_annotation_white_nits
+                else (self.hdr_doc.annotation_reference_white_nits if self.hdr_doc is not None else 203.0)
+            )
+
+            self._transition_state(ExportLifecycleState.ENCODING_TEMP)
+            eff_tx_id = self.export_transaction_id or f"ov_job_{self.job_id}"
+            self.export_transaction_id = eff_tx_id
+            if (
+                self.export_format == "sdr_png"
+                and self.explicit_base_path is None
+            ):
+                assert self.sdr_rgb_array is not None
+                out_path = save_screenshot_to_directory(
+                    self.sdr_rgb_array, self.save_dir, prefix=self.prefix
+                )
+                res_sdr = DualExportResult(
+                    ok=True,
+                    export_format="sdr_png",
+                    capture_id=(self.hdr_doc.capture_id if self.hdr_doc is not None else generate_hdr_capture_id()),
+                    shared_basename=out_path.stem,
+                    sdr_png_path=out_path,
+                    frozen_annotations_snapshot=eff_frozen_anns,
+                    frozen_tone_map_params=eff_frozen_tm,
+                    frozen_annotation_white_nits=eff_frozen_nits,
+                    files_committed=True,
+                    export_transaction_id=eff_tx_id,
+                    lifecycle_state=ExportLifecycleState.FILES_COMMITTED,
+                )
+                self.files_committed = True
+                self.result = res_sdr
+                self._transition_state(ExportLifecycleState.FILES_COMMITTED)
+                if self.post_commit_before_callbacks_hook is not None:
+                    try:
+                        self.post_commit_before_callbacks_hook(self, res_sdr)
+                    except Exception:
+                        pass
+                if self.cancel_event.is_set():
+                    self.late_cancel_after_commit = True
+                    res_sdr.late_cancel_ignored = True
+                self.run_durable_callbacks_once()
+            else:
+                def _ov_commit_hook(c_idx: int, staged_p: Path, final_p: Path) -> None:
+                    if c_idx == 0:
+                        self._transition_state(ExportLifecycleState.COMMITTING_FILES)
+                    if self.commit_phase_hook is not None:
+                        self.commit_phase_hook(c_idx, staged_p, final_p)
+
+                res = execute_hdr_studio_export(
+                    export_format=self.export_format,
+                    save_dir=self.save_dir,
+                    prefix=self.prefix,
+                    sdr_image_obj=self.sdr_rgb_array,
+                    hdr_doc=self.hdr_doc,
+                    exr_pixel_type=self.exr_pixel_type,
+                    exr_compression=self.exr_compression,
+                    redaction_boxes_crop=self.redaction_boxes_crop,
+                    explicit_base_path=self.explicit_base_path,
+                    allow_overwrite=(self.conflict_policy == "overwrite_approved"),
+                    conflict_policy=self.conflict_policy,
+                    overwrite_approved_paths=self.overwrite_approved_paths,
+                    overwrite_approved_identities=self.overwrite_approved_identities,
+                    release_document_after_export=True,
+                    cancel_check=self.cancel_event.is_set,
+                    commit_phase_hook=_ov_commit_hook if (self.commit_phase_hook is not None or self.overwrite_approved_paths) else None,
+                    export_transaction_id=eff_tx_id,
+                )
+                if res.frozen_tone_map_params is None and eff_frozen_tm is not None:
+                    res.frozen_tone_map_params = eff_frozen_tm
+                if not res.frozen_annotations_snapshot and eff_frozen_anns:
+                    res.frozen_annotations_snapshot = eff_frozen_anns
+                res.frozen_annotation_white_nits = eff_frozen_nits
+                self.result = res
+                if res.files_committed and getattr(res, "commit_durability_uncertain", False):
+                    self.files_committed = True
+                    self._transition_state(ExportLifecycleState.COMMITTED_SYNC_UNCERTAIN)
+                    if self.cancel_event.is_set():
+                        self.late_cancel_after_commit = True
+                        res.late_cancel_ignored = True
+                elif res.ok and not res.cancelled:
+                    self.files_committed = True
+                    res.files_committed = True
+                    self._transition_state(ExportLifecycleState.FILES_COMMITTED)
+                    if self.post_commit_before_callbacks_hook is not None:
+                        try:
+                            self.post_commit_before_callbacks_hook(self, res)
+                        except Exception:
+                            pass
+                    if self.cancel_event.is_set():
+                        self.late_cancel_after_commit = True
+                        res.late_cancel_ignored = True
+                    self.run_durable_callbacks_once()
+                elif (not res.rollback_succeeded) or (res.rollback_recovery_record_path is not None):
+                    self._transition_state(ExportLifecycleState.FAILED)
+                elif res.cancelled:
+                    self._transition_state(ExportLifecycleState.CANCELLED_PRE_COMMIT)
+                else:
+                    self._transition_state(ExportLifecycleState.FAILED)
+        except InterruptedError as exc:
+            self.error = exc
+            self._transition_state(ExportLifecycleState.CANCELLED_PRE_COMMIT)
+            if self.result is None:
+                self.result = DualExportResult(
+                    ok=False,
+                    export_format=self.export_format,
+                    capture_id=(self.hdr_doc.capture_id if self.hdr_doc is not None else ""),
+                    shared_basename=self.prefix,
+                    cancelled=True,
+                    rollback_succeeded=True,
+                    export_transaction_id=self.export_transaction_id,
+                    lifecycle_state=ExportLifecycleState.CANCELLED_PRE_COMMIT,
+                    error_message=str(exc),
+                )
+        except BaseException as exc:
+            self.error = exc
+            self._transition_state(ExportLifecycleState.FAILED)
+        finally:
+            self.finished_at_perf = time.perf_counter()
+            self.done_event.set()
+
+    def retry_rollback_recovery(self, *, preserve_user_edits: bool = True) -> Dict[str, Any]:
+        """Retries rollback recovery (or post-commit auxiliary cleanup) for this export job."""
+        from hdrstudio.export_pipeline import retry_export_rollback_recovery
+        res = self.result
+        rec = None
+        is_cleanup_only = False
+        if res is not None:
+            if res.rollback_recovery_record_path is not None:
+                rec = res.rollback_recovery_record_path
+            elif getattr(res, "pending_cleanup_record_path", None) is not None:
+                rec = res.pending_cleanup_record_path
+                is_cleanup_only = True
+        if rec is None:
+            return {
+                "ok": True,
+                "already_recovered": True,
+                "mode": "already_recovered",
+                "restored_destinations": [],
+                "removed_new_outputs": [],
+                "skipped_user_modified_destinations": [],
+                "remaining_failed_destinations": [],
+                "retained_backups": {},
+                "record_path": None,
+            }
+        outcome = retry_export_rollback_recovery(rec, preserve_user_edits=preserve_user_edits)
+        if outcome.get("ok") and res is not None:
+            if is_cleanup_only or outcome.get("mode") == "post_commit_cleanup":
+                res.pending_cleanup_record_path = None
+                res.remaining_cleanup_files = []
+            else:
+                res.rollback_succeeded = True
+                res.rollback_recovery_record_path = None
+        return outcome
+
+    def release_snapshot(self) -> None:
+        """Releases cropped HDR document and SDR RGB buffers after completion."""
+        if self.hdr_doc is not None:
+            try:
+                self.hdr_doc.release()
+            except Exception:
+                pass
+        self.sdr_rgb_array = None
+
+
+def _next_export_job_id() -> int:
+    global _EXPORT_JOB_SEQ
+    with _EXPORT_WORKER_LOCK:
+        _EXPORT_JOB_SEQ += 1
+        return _EXPORT_JOB_SEQ
+
+
+def discover_pending_export_recoveries(
+    directories: Sequence[Path | str],
+    *,
+    include_committed_cleanup: bool = True,
+    include_active: bool = False,
+) -> List[Path]:
+    """
+    Production helper discovering pending `.prismwake_export_recovery_*.json` records
+    across one or more save directories using
+    `hdrstudio.export_pipeline.find_pending_export_rollback_records`.
+    """
+    from hdrstudio.export_pipeline import (
+        find_pending_export_rollback_records,
+        inspect_export_recovery_record,
+    )
+
+    found: List[Path] = []
+    seen: set[str] = set()
+    for d in directories:
+        for rec in find_pending_export_rollback_records(Path(d).expanduser()):
+            k = str(rec)
+            if k in seen:
+                continue
+            info = inspect_export_recovery_record(rec)
+            if not include_active and info.get("is_active"):
+                continue
+            if not include_committed_cleanup and info.get("is_committed_cleanup"):
+                continue
+            seen.add(k)
+            found.append(rec)
+    return found
+
+
+def inspect_pending_export_recovery(record_path: Path | str) -> Dict[str, Any]:
+    """Inspects a discovered export recovery record without modifying any files."""
+    from hdrstudio.export_pipeline import inspect_export_recovery_record
+
+    return inspect_export_recovery_record(record_path)
+
+
+def retry_pending_export_recovery(
+    record_path: Path | str,
+    *,
+    preserve_user_edits: bool = True,
+    legacy_resolution: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Production helper invoking `hdrstudio.export_pipeline.retry_export_rollback_recovery`
+    for a discovered export recovery record.
+    """
+    from hdrstudio.export_pipeline import retry_export_rollback_recovery
+
+    return retry_export_rollback_recovery(
+        record_path,
+        preserve_user_edits=preserve_user_edits,
+        legacy_resolution=legacy_resolution,
+    )
+
+
+def format_save_as_conflict_message(report: ExportPathConflictReport) -> str:
+    """Builds a clear user-facing overwrite confirmation message listing every existing target file."""
+    existing_lines = "\n".join(f"  • {p.name} ({p})" for p in report.existing_paths)
+    suggested_names = " + ".join(p.name for p in report.suggested_paths.values())
+    return (
+        "The following file(s) already exist in the selected folder:\n\n"
+        f"{existing_lines}\n\n"
+        "How would you like to proceed?\n"
+        f"• Save as '{report.suggested_stem}' ({suggested_names}) to keep existing files intact.\n"
+        "• Overwrite the listed file(s) above.\n"
+        "• Cancel and choose a different filename."
+    )
+
+
+
 if HAS_QT:
+
+    _EXPORT_QTHREAD_POOL: Optional[QThreadPool] = None
+
+    def _get_export_qthread_pool() -> QThreadPool:
+        global _EXPORT_QTHREAD_POOL
+        if _EXPORT_QTHREAD_POOL is None:
+            _EXPORT_QTHREAD_POOL = QThreadPool()
+            _EXPORT_QTHREAD_POOL.setMaxThreadCount(1)
+        return _EXPORT_QTHREAD_POOL
+
+    class ExportWorkerSignals(QObject):
+        """Qt signal carrier for bounded background HDR / Dual / SDR file export jobs."""
+
+        finished = pyqtSignal(int, object)
+
+    class HdrExportWorkerJob(QRunnable):
+        """
+        Bounded background worker that executes `ExportJobSnapshot.execute_on_worker()` off
+        the Qt GUI thread and reports completion back via `ExportWorkerSignals.finished`.
+        """
+
+        def __init__(self, signals: ExportWorkerSignals, snapshot: ExportJobSnapshot) -> None:
+            super().__init__()
+            self.setAutoDelete(True)
+            self.signals = signals
+            self.snapshot = snapshot
+
+        def run(self) -> None:
+            try:
+                self.snapshot.execute_on_worker()
+            finally:
+                try:
+                    self.signals.finished.emit(self.snapshot.job_id, self.snapshot)
+                except RuntimeError:
+                    pass
 
     class FloodFillSignals(QObject):
         """Qt signal carrier for asynchronous non-destructive Paint Bucket worker jobs."""
@@ -10638,6 +12105,7 @@ if HAS_QT:
         pin_requested = pyqtSignal(object, int, int)       # (QPixmap, global_x, global_y)
         ocr_requested = pyqtSignal(object)                 # (QPixmap,)
         capture_completed = pyqtSignal(object, str, str)   # (QPixmap, capture_mode, saved_path_str)
+        export_completed = pyqtSignal(object)              # (DualExportResult,)
         delayed_capture_requested = pyqtSignal(int, str)   # (delay_seconds, target_mode)
         monitor_picker_requested = pyqtSignal(str)         # target capture mode
 
@@ -10718,15 +12186,31 @@ if HAS_QT:
                 except Exception:
                     pass
 
+            px, py, pw, ph = frame.virtual_rect
             scr_geom = target_screen.geometry()
-            self.setGeometry(scr_geom)
+            eff_dpr = max(0.25, float(target_screen.devicePixelRatio()))
+            scr_phys_w = int(round(scr_geom.width() * eff_dpr))
+            scr_phys_h = int(round(scr_geom.height() * eff_dpr))
+            if (
+                (abs(scr_phys_w - pw) <= 6 and abs(scr_phys_h - ph) <= 6)
+                or (abs(scr_geom.width() - pw) <= 4 and abs(scr_geom.height() - ph) <= 4)
+            ):
+                overlay_geom = scr_geom
+            else:
+                eff_scale = max(0.25, float(frame.monitor_dpi_scale or eff_dpr or 1.0))
+                overlay_geom = QRect(
+                    int(round(px / eff_scale)),
+                    int(round(py / eff_scale)),
+                    max(1, int(round(pw / eff_scale))),
+                    max(1, int(round(ph / eff_scale))),
+                )
+            self._overlay_target_geometry = overlay_geom
+            self.setGeometry(overlay_geom)
             if self.windowHandle() is not None:
                 try:
-                    self.windowHandle().setGeometry(scr_geom)
+                    self.windowHandle().setGeometry(overlay_geom)
                 except Exception:
                     pass
-
-            px, py, pw, ph = frame.virtual_rect
             self.coord_mapper = DisplayCoordinateMapper(
                 phys_x=px,
                 phys_y=py,
@@ -10842,6 +12326,25 @@ if HAS_QT:
             self._fill_running: bool = False
             self._cancel_fill_event = threading.Event()
 
+            self._active_hdr_document: Optional[HdrCaptureDocument] = None
+            self._last_export_result: Optional[DualExportResult] = None
+            self._export_status_messages: List[str] = []
+            self.message_boxes: List[Tuple[str, str, str]] = []
+            self._export_signals = ExportWorkerSignals()
+            self._export_signals.finished.connect(self._on_export_worker_finished)
+            self._export_in_progress: bool = False
+            self._active_export_snapshot: Optional[ExportJobSnapshot] = None
+            self._last_export_snapshot: Optional[ExportJobSnapshot] = None
+            self._active_export_pixmap: Optional[QPixmap] = None
+            self._rejected_concurrent_saves: int = 0
+            self._save_as_conflict_callback: Optional[
+                Callable[[ExportPathConflictReport], Tuple[str, Sequence[Path | str]]]
+            ] = None
+            self.export_format: str = (
+                normalize_export_format(getattr(config, "default_export_format", "sdr_png"))
+                if self.is_genuine_hdr_available
+                else "sdr_png"
+            )
             self.capture_workflow_mode: str = normalize_capture_mode(
                 workflow_mode or getattr(config, "default_capture_mode", "region")
             )
@@ -10887,6 +12390,7 @@ if HAS_QT:
             Win32 HWND is placed on the exact physical monitor bounds without minimizing games.
             """
             if self.target_screen is not None:
+                target_geom = getattr(self, "_overlay_target_geometry", None) or self.target_screen.geometry()
                 try:
                     self.setScreen(self.target_screen)
                 except Exception:
@@ -10894,10 +12398,10 @@ if HAS_QT:
                 if self.windowHandle() is not None:
                     try:
                         self.windowHandle().setScreen(self.target_screen)
-                        self.windowHandle().setGeometry(self.target_screen.geometry())
+                        self.windowHandle().setGeometry(target_geom)
                     except Exception:
                         pass
-                self.setGeometry(self.target_screen.geometry())
+                self.setGeometry(target_geom)
 
             self.show()
 
@@ -11000,6 +12504,18 @@ if HAS_QT:
             self._scaled_bg_pixmap = scaled
             return scaled
 
+        def _bump_annotations_version(self) -> None:
+            self._annotations_version = int(getattr(self, "_annotations_version", 0)) + 1
+
+        def _annotations_fast_signature(self) -> Tuple[int, int, Tuple[int, ...], Optional[int]]:
+            ver = int(getattr(self, "_annotations_version", 0))
+            excl_id = (
+                id(self.dragging_annotation)
+                if getattr(self, "_dragging_annotation_excluded", False) and self.dragging_annotation is not None
+                else None
+            )
+            return (ver, len(self.annotations), tuple(id(a) for a in self.annotations), excl_id)
+
         def _rebuild_committed_annotations_cache(self) -> None:
             """
             Rebuilds Layer 2 (`_committed_annotations_pixmap`, `_committed_vectors_pixmap`,
@@ -11052,6 +12568,7 @@ if HAS_QT:
                 cp.end()
 
             self._committed_cache_dirty = False
+            self._last_committed_ann_signature = self._annotations_fast_signature()
             self._committed_filter_sel_rect = (
                 self.selection_rect.normalized().toRect() if self.has_selection else None
             )
@@ -11105,6 +12622,7 @@ if HAS_QT:
                 self._draw_single_annotation(cp, item)
                 cp.end()
 
+            self._last_committed_ann_signature = self._annotations_fast_signature()
             PERF_TELEMETRY.record_committed_cache_update(incremental=True)
 
         def _sample_frosted_region(self, logical_rect: QRect) -> Optional[QPixmap]:
@@ -11183,13 +12701,32 @@ if HAS_QT:
             self._scaled_bg_pixmap = None
             self._committed_cache_dirty = True
             self._badge_cached_rect = None
-            if hasattr(self, "toolbar") and self.toolbar is not None:
-                self.toolbar.invalidate_backdrop()
-            if hasattr(self, "context_toolbar") and self.context_toolbar is not None:
-                self.context_toolbar.invalidate_backdrop()
+            self._invalidate_all_toolbars()
             PERF_TELEMETRY.record_stage("pixmap_creation", (time.perf_counter() - t_pix_start) * 1000.0)
 
+        def _compact_format_pill_text(self, fmt: Optional[str] = None) -> str:
+            eff = normalize_export_format(fmt or self.export_format)
+            return {
+                "sdr_png": "PNG ▾",
+                "hdr_exr": "EXR ▾",
+                "dual_png_exr": "PNG+EXR ▾",
+                "hdr_jxr": "JXR ▾",
+                "dual_png_jxr": "PNG+JXR ▾",
+            }.get(eff, "PNG ▾")
+
         def _build_floating_toolbar(self) -> None:
+            """
+            Builds the compact, selection-centered Frutiger Aero resting action bar
+            (<= 560 logical px wide, <= 7 visible hit targets including Close) plus
+            anchored Annotate Palette and HDR Popover flyouts.
+            """
+            self._chrome_hidden = False
+            self._annotate_palette_open = False
+            self._hdr_popover_open = False
+            self._mode_hud_expanded = False
+            self._annotations_version = 0
+            self._dragging_annotation_excluded = False
+
             self.toolbar = AeroGlassToolbar(
                 self, self._sample_frosted_region, self._sample_parent_patch
             )
@@ -11206,25 +12743,134 @@ if HAS_QT:
                 """
             )
             layout = QHBoxLayout(self.toolbar)
-            layout.setContentsMargins(12, 7, 12, 7)
-            layout.setSpacing(6)
+            layout.setContentsMargins(10, 6, 10, 6)
+            layout.setSpacing(5)
+
+            # 1. Annotate (opens anchored grouped tool palette)
+            self.annotate_btn = AeroGelButton("Annotate", variant="glass", parent=self.toolbar)
+            self.annotate_btn.setCheckable(True)
+            self.annotate_btn.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+            self.annotate_btn.setAccessibleName("Annotate tools")
+            self.annotate_btn.setToolTip(
+                "Open Annotation Palette — Draw, Privacy (Blur, Pixelate, Redact), Callouts, Text & Eyedropper"
+            )
+            self.annotate_btn.clicked.connect(self.toggle_annotate_palette)
+            layout.addWidget(self.annotate_btn)
+
+            # 2. OCR
+            self.ocr_btn = AeroGelButton("OCR", variant="glass", parent=self.toolbar)
+            self.ocr_btn.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+            self.ocr_btn.setAccessibleName("Extract text with offline OCR")
+            self.ocr_btn.setToolTip(
+                "Extract Text Offline (OCR) from selected region (O or Ctrl+O)"
+            )
+            self.ocr_btn.clicked.connect(self.ocr_snip)
+            layout.addWidget(self.ocr_btn)
+
+            # 3 (SDR only). Pin — on HDR captures Pin moves into More so visible hit targets stay <= 7
+            self.pin_btn = AeroGelButton("Pin", variant="glass", parent=self.toolbar)
+            self.pin_btn.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+            self.pin_btn.setAccessibleName("Pin selection to screen")
+            self.pin_btn.setToolTip(
+                "Pin selected region as an independent floating desktop window (Ctrl+P)"
+            )
+            self.pin_btn.clicked.connect(self.pin_snip)
+            self.pin_btn.setVisible(not self.is_genuine_hdr_available)
+            layout.addWidget(self.pin_btn)
+
+            # 4. Save (one-click save in active format, Emerald accent)
+            self.save_btn = AeroGelButton("Save", variant="emerald", parent=self.toolbar)
+            self.save_btn.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+            self.save_btn.setAccessibleName("Save capture")
+            self.save_btn.setToolTip(
+                "Save to default folder (Ctrl+S) • Quick Save + Copy (Ctrl+Shift+S) • Save As... (Ctrl+Alt+S)"
+            )
+            self.save_btn.clicked.connect(self.save_snip)
+            layout.addWidget(self.save_btn)
+
+            # 5 (HDR only). Output Format Menu Button (opening format menu NEVER triggers Save)
+            self.export_format_btn = AeroGelButton(
+                self._compact_format_pill_text(self.export_format),
+                variant="glass",
+                parent=self.toolbar,
+            )
+            self.export_format_btn.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+            self.export_format_btn.setAccessibleName("Choose output format")
+            if self.is_genuine_hdr_available:
+                self.export_format_btn.setEnabled(True)
+                self.export_format_btn.setToolTip(
+                    f"Output Format: {EXPORT_FORMAT_LABELS.get(self.export_format, 'SDR PNG')}\n"
+                    "Click to choose SDR PNG (.png), HDR OpenEXR (.exr), or Paired Dual Export (.exr + .png). "
+                    "Never triggers Save."
+                )
+                self.export_format_btn.clicked.connect(self.show_export_format_menu)
+            else:
+                self.export_format_btn.setEnabled(False)
+                self.export_format_btn.setToolTip(SDR_ONLY_HDR_DISABLED_REASON)
+                self.export_format_btn.setVisible(False)
+            layout.addWidget(self.export_format_btn)
+
+            # 6. Copy (primary visual priority — Sapphire accent)
+            self.copy_btn = AeroGelButton("Copy", variant="sapphire", parent=self.toolbar)
+            self.copy_btn.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+            self.copy_btn.setAccessibleName("Copy capture to clipboard")
+            self.copy_btn.setToolTip("Copy to clipboard (Ctrl+C or Enter)")
+            self.copy_btn.clicked.connect(self.copy_snip)
+            layout.addWidget(self.copy_btn)
+
+            # 7. More (overflow / secondary actions: HDR Studio, HDR White, Pin, Undo/Redo, Save As, Hide Controls)
+            self.more_btn = AeroGelButton("More ▾", variant="glass", parent=self.toolbar)
+            self.more_btn.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+            self.more_btn.setAccessibleName("More actions")
+            self.more_btn.setToolTip(
+                "More actions: HDR Studio (Ctrl+H), HDR White, Pin (Ctrl+P), Undo/Redo, Save As, Hide Controls (H)"
+                if self.is_genuine_hdr_available
+                else "More actions: Pin (Ctrl+P), Undo/Redo, Save As (Ctrl+Alt+S), Hide Controls (H)"
+            )
+            self.more_btn.clicked.connect(self.show_more_actions_menu)
+            layout.addWidget(self.more_btn)
+
+            # 8 (7th visible target). Close (quiet glass pill; danger styling reserved for destructive actions)
+            self.close_btn = AeroGelButton("✕", variant="ruby", parent=self.toolbar)
+            self.close_btn.setFixedWidth(32)
+            self.close_btn.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+            self.close_btn.setAccessibleName("Close capture overlay")
+            self.close_btn.setToolTip("Cancel Capture (Esc)")
+            self.close_btn.clicked.connect(self.close)
+            layout.addWidget(self.close_btn)
+
+            self.toolbar.adjustSize()
+            self.toolbar.hide()
+
+            # Compact 'Show Controls (H)' pill for fullscreen selections when chrome is hidden
+            self.restore_chrome_btn = AeroGelButton("Controls (H)", variant="glass", parent=self)
+            self.restore_chrome_btn.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+            self.restore_chrome_btn.setAccessibleName("Show capture controls")
+            self.restore_chrome_btn.setToolTip("Restore capture toolbar (H or Esc)")
+            self.restore_chrome_btn.clicked.connect(lambda _c=False: self.set_chrome_hidden(False))
+            self.restore_chrome_btn.adjustSize()
+            self.restore_chrome_btn.hide()
+
+            # Build anchored Annotate Palette (all 13 tools grouped by purpose + Color + Undo/Redo)
+            self._build_annotate_palette()
+
+            # Build anchored HDR Popover (SDR white slider + diagnostics + HDR Studio launch)
+            self._build_hdr_popover()
+
+            # Build slim, context-sensitive secondary Frutiger Aqua toolbar for active tool properties
+            self._build_context_toolbar()
+
+        def _build_annotate_palette(self) -> None:
+            """Builds the anchored Annotate Palette grouping all 13 tools by purpose with Undo/Redo & Color."""
+            self.annotate_palette = AeroGlassToolbar(
+                self, self._sample_frosted_region, self._sample_parent_patch
+            )
+            self.annotate_palette.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            pal_layout = QVBoxLayout(self.annotate_palette)
+            pal_layout.setContentsMargins(10, 8, 10, 8)
+            pal_layout.setSpacing(6)
 
             self.tool_buttons = {}
-            tools = [
-                ("move", "Move (V)"),
-                ("pen", "Pen (P)"),
-                ("line", "Line (L)"),
-                ("arrow", "Arrow (A)"),
-                ("rect", "Rect (R)"),
-                ("ellipse", "Circle (E)"),
-                ("fill", "Fill (F)"),
-                ("blur", "Blur (B)"),
-                ("pixelate", "Pixel (X)"),
-                ("redact", "Redact (D)"),
-                ("callout", "123 (N)"),
-                ("text", "Text (T)"),
-                ("eyedropper", "Pick (I)"),
-            ]
             tool_tips = {
                 "move": "Move selection or drag existing annotations/callouts (V)",
                 "pen": "Freehand Pen (P) • [ / ] or Scroll Wheel adjusts thickness",
@@ -11233,127 +12879,265 @@ if HAS_QT:
                 "rect": "Rectangle Outline (R) • Hold Shift for 1:1 square",
                 "ellipse": "Ellipse / Circle Outline (E) • Hold Shift for 1:1 circle",
                 "fill": "Paint Bucket Flood Fill (F) • Non-destructively fills connected regions",
-                "blur": "Non-Destructive Blur (B) • Rectangle or Freehand Brush blur",
-                "pixelate": "World-Grid Pixelation (X) • Stable mosaic rectangle or brush",
+                "blur": "Non-Destructive Blur (B) • Cosmetic blur (rectangle or freehand brush)",
+                "pixelate": "World-Grid Pixelation (X) • Cosmetic mosaic (rectangle or brush)",
                 "redact": "Permanent Redaction (D) • Irreversibly overwrites underlying pixels on export",
                 "callout": "Numbered Callouts (N) • Click to place sequential 1, 2, 3... markers; drag to reposition",
                 "text": "Text Label (T) • Click inside selection to add text",
                 "eyedropper": "Pixel Magnifier & Eyedropper (I) • Inspect X/Y, RGB, #HEX, HDR nits & sample color",
             }
-            for tool_id, label in tools:
-                btn = AeroGelButton(label, variant="glass", parent=self.toolbar)
-                btn.setToolTip(tool_tips.get(tool_id, label))
-                btn.setCheckable(True)
-                btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-                btn.setChecked(tool_id == self.active_tool)
-                btn.clicked.connect(lambda checked, t=tool_id: self.set_tool(t))
-                layout.addWidget(btn)
-                self.tool_buttons[tool_id] = btn
+            groups = [
+                ("Draw", [("move", "Move (V)"), ("pen", "Pen (P)"), ("line", "Line (L)"), ("arrow", "Arrow (A)"), ("rect", "Rect (R)"), ("ellipse", "Circle (E)"), ("fill", "Fill (F)")]),
+                ("Privacy", [("blur", "Blur (B)"), ("pixelate", "Pixel (X)"), ("redact", "Redact (D)")]),
+                ("Markup", [("callout", "123 (N)"), ("text", "Text (T)"), ("eyedropper", "Pick (I)")]),
+            ]
+            for group_title, items in groups:
+                row = QHBoxLayout()
+                row.setContentsMargins(0, 0, 0, 0)
+                row.setSpacing(5)
+                glbl = AeroToolbarLabel(f"{group_title}:", tint_hex="#B8F0FF", parent=self.annotate_palette)
+                glbl.setFixedWidth(54)
+                row.addWidget(glbl)
+                for tool_id, label in items:
+                    variant = "ruby" if tool_id == "redact" else "glass"
+                    btn = AeroGelButton(label, variant=variant, parent=self.annotate_palette)
+                    btn.setToolTip(tool_tips.get(tool_id, label))
+                    btn.setAccessibleName(label)
+                    btn.setCheckable(True)
+                    btn.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+                    btn.setChecked(tool_id == self.active_tool)
+                    btn.clicked.connect(lambda checked, t=tool_id: self._on_palette_tool_clicked(t))
+                    row.addWidget(btn)
+                    self.tool_buttons[tool_id] = btn
+                row.addStretch(1)
+                pal_layout.addLayout(row)
 
-            layout.addSpacing(3)
+            # Footer row: Color swatch + Undo + Redo
+            footer = QHBoxLayout()
+            footer.setContentsMargins(0, 2, 0, 0)
+            footer.setSpacing(6)
 
-            # Color swatch gel button
             self.color_btn = AeroGelButton(
                 "Color",
                 variant="glass",
                 custom_swatch=self.stroke_color,
-                parent=self.toolbar,
+                parent=self.annotate_palette,
             )
-            self.color_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            self.color_btn.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+            self.color_btn.setAccessibleName("Choose annotation color")
+            self.color_btn.setToolTip("Choose active annotation color")
             self.color_btn.clicked.connect(self.pick_color)
-            layout.addWidget(self.color_btn)
+            footer.addWidget(self.color_btn)
 
-            # Live HDR SDR-White exposure slider if captured from an HDR surface
+            self.undo_btn = AeroGelButton("Undo", variant="glass", parent=self.annotate_palette)
+            self.undo_btn.setToolTip("Undo last annotation (Ctrl+Z)")
+            self.undo_btn.setAccessibleName("Undo annotation")
+            self.undo_btn.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+            self.undo_btn.clicked.connect(self.undo_annotation)
+            footer.addWidget(self.undo_btn)
+
+            self.redo_btn = AeroGelButton("Redo", variant="glass", parent=self.annotate_palette)
+            self.redo_btn.setToolTip("Redo last undone annotation (Ctrl+Y)")
+            self.redo_btn.setAccessibleName("Redo annotation")
+            self.redo_btn.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+            self.redo_btn.clicked.connect(self.redo_annotation)
+            footer.addWidget(self.redo_btn)
+
+            footer.addStretch(1)
+            pal_layout.addLayout(footer)
+            self.annotate_palette.adjustSize()
+            self.annotate_palette.hide()
+
+        def _build_hdr_popover(self) -> None:
+            """Builds the anchored HDR Popover containing SDR White adjustment and HDR Studio launch."""
+            self.hdr_popover = AeroGlassToolbar(
+                self, self._sample_frosted_region, self._sample_parent_patch
+            )
+            self.hdr_popover.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            hp_layout = QHBoxLayout(self.hdr_popover)
+            hp_layout.setContentsMargins(10, 6, 10, 6)
+            hp_layout.setSpacing(6)
+
             if self.frame.raw_scrgb_float is not None:
-                layout.addSpacing(6)
                 hdr_lbl = AeroToolbarLabel(
-                    "SDR White:", tint_hex="#E4FFFF", parent=self.toolbar
+                    "SDR White:", tint_hex="#E4FFFF", parent=self.hdr_popover
                 )
-                hdr_lbl.setMinimumWidth(72)
-                layout.addWidget(hdr_lbl)
+                hdr_lbl.setMinimumWidth(68)
+                hp_layout.addWidget(hdr_lbl)
 
                 self.hdr_slider = AeroLiquidSlider(
-                    Qt.Orientation.Horizontal, self.toolbar
+                    Qt.Orientation.Horizontal, self.hdr_popover
                 )
-                self.hdr_slider.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+                self.hdr_slider.setFocusPolicy(Qt.FocusPolicy.TabFocus)
                 self.hdr_slider.setRange(80, 1000)
-                self.hdr_slider.setFixedWidth(108)
+                self.hdr_slider.setFixedWidth(120)
                 self.hdr_slider.setValue(int(round(self.current_white_scale * 80.0)))
                 self.hdr_slider.setToolTip(
                     "Live SDR paper-white level (nits) for this capture. Exports always use full resolution."
                 )
                 self.hdr_slider.valueChanged.connect(self._on_hdr_slider_changed)
                 self.hdr_slider.sliderReleased.connect(self._on_hdr_slider_released)
-                layout.addWidget(self.hdr_slider)
+                hp_layout.addWidget(self.hdr_slider)
 
                 self.nits_value_label = AeroToolbarLabel(
-                    f"{self.hdr_slider.value()}n", tint_hex="#FFFFFF", parent=self.toolbar
+                    f"{self.hdr_slider.value()}n", tint_hex="#FFFFFF", parent=self.hdr_popover
                 )
-                self.nits_value_label.setFixedWidth(42)
-                layout.addWidget(self.nits_value_label)
+                self.nits_value_label.setFixedWidth(44)
+                hp_layout.addWidget(self.nits_value_label)
 
-            layout.addSpacing(6)
+            self.hdr_studio_btn = AeroGelButton("HDR Studio", variant="sapphire", parent=self.hdr_popover)
+            self.hdr_studio_btn.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+            self.hdr_studio_btn.setAccessibleName("Open HDR Studio")
+            if self.is_genuine_hdr_available:
+                self.hdr_studio_btn.setEnabled(True)
+                self.hdr_studio_btn.setToolTip(
+                    "Open Frutiger Aqua HDR Studio — Non-Destructive Tone Mapping, Scopes, A/B Split & Presets (Ctrl+H)"
+                )
+                self.hdr_studio_btn.clicked.connect(self.open_hdr_studio)
+            else:
+                self.hdr_studio_btn.setEnabled(False)
+                self.hdr_studio_btn.setToolTip(SDR_ONLY_HDR_DISABLED_REASON)
+                self.hdr_studio_btn.setVisible(False)
+            hp_layout.addWidget(self.hdr_studio_btn)
 
-            # Undo & Redo
-            self.undo_btn = AeroGelButton("Undo", variant="glass", parent=self.toolbar)
-            self.undo_btn.setToolTip(
-                "Undo (Ctrl+Z) • Redo (Ctrl+Y) • [ / ] or Scroll wheel adjusts stroke thickness"
-            )
-            self.undo_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-            self.undo_btn.clicked.connect(self.undo_annotation)
-            layout.addWidget(self.undo_btn)
+            self.hdr_popover.adjustSize()
+            self.hdr_popover.hide()
 
-            self.redo_btn = AeroGelButton("Redo", variant="glass", parent=self.toolbar)
-            self.redo_btn.setToolTip("Redo last undone annotation or fill (Ctrl+Y)")
-            self.redo_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-            self.redo_btn.clicked.connect(self.redo_annotation)
-            layout.addWidget(self.redo_btn)
+        def _on_palette_tool_clicked(self, tool_id: str) -> None:
+            self.set_tool(tool_id)
+            # Collapse palette after picking a tool so the capture canvas stays unobstructed
+            self.set_annotate_palette_open(False)
 
-            # Text / Offline OCR (Frutiger Aqua Gel Pill)
-            self.ocr_btn = AeroGelButton("Text (OCR)", variant="glass", parent=self.toolbar)
-            self.ocr_btn.setToolTip(
-                "Extract Text Offline (OCR) from selected region (O or Ctrl+O)"
-            )
-            self.ocr_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-            self.ocr_btn.clicked.connect(self.ocr_snip)
-            layout.addWidget(self.ocr_btn)
+        def toggle_annotate_palette(self, checked: Optional[bool] = None) -> bool:
+            target = (not getattr(self, "_annotate_palette_open", False)) if checked is None else bool(checked)
+            return self.set_annotate_palette_open(target)
 
-            # Pin to Screen (Frutiger Aqua Gel Pill)
-            self.pin_btn = AeroGelButton("Pin", variant="glass", parent=self.toolbar)
-            self.pin_btn.setToolTip(
-                "Pin selected region as an independent floating desktop window (Ctrl+P)"
-            )
-            self.pin_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-            self.pin_btn.clicked.connect(self.pin_snip)
-            layout.addWidget(self.pin_btn)
+        def set_annotate_palette_open(self, open_state: bool) -> bool:
+            want = bool(open_state) and self.has_selection and not getattr(self, "_chrome_hidden", False)
+            self._annotate_palette_open = want
+            if want:
+                self._hdr_popover_open = False
+                if hasattr(self, "hdr_popover") and self.hdr_popover is not None:
+                    self.hdr_popover.hide()
+            if hasattr(self, "annotate_btn") and self.annotate_btn is not None:
+                self.annotate_btn.blockSignals(True)
+                self.annotate_btn.setChecked(want)
+                self.annotate_btn.blockSignals(False)
+                self.annotate_btn.update()
+            self._reposition_toolbar()
+            return want
 
-            # Save (Frutiger Emerald Gel Pill)
-            self.save_btn = AeroGelButton("Save", variant="emerald", parent=self.toolbar)
-            self.save_btn.setToolTip(
-                "Save to default folder (Ctrl+S) • Quick Save + Copy (Ctrl+Shift+S) • Save As... (Ctrl+Alt+S)"
-            )
-            self.save_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-            self.save_btn.clicked.connect(self.save_snip)
-            layout.addWidget(self.save_btn)
+        def toggle_hdr_popover(self, checked: Optional[bool] = None) -> bool:
+            if not self.is_genuine_hdr_available:
+                return False
+            target = (not getattr(self, "_hdr_popover_open", False)) if checked is None else bool(checked)
+            self._hdr_popover_open = bool(target) and self.has_selection and not getattr(self, "_chrome_hidden", False)
+            if self._hdr_popover_open:
+                self._annotate_palette_open = False
+                if hasattr(self, "annotate_btn") and self.annotate_btn is not None:
+                    self.annotate_btn.blockSignals(True)
+                    self.annotate_btn.setChecked(False)
+                    self.annotate_btn.blockSignals(False)
+                if hasattr(self, "annotate_palette") and self.annotate_palette is not None:
+                    self.annotate_palette.hide()
+            self._reposition_toolbar()
+            return self._hdr_popover_open
 
-            # Copy (Frutiger Sapphire Gel Pill)
-            copy_btn = AeroGelButton("Copy", variant="sapphire", parent=self.toolbar)
-            copy_btn.setToolTip("Copy to clipboard (Ctrl+C or Enter)")
-            copy_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-            copy_btn.clicked.connect(self.copy_snip)
-            layout.addWidget(copy_btn)
+        def set_chrome_hidden(self, hidden: bool) -> bool:
+            self._chrome_hidden = bool(hidden)
+            if self._chrome_hidden:
+                self._annotate_palette_open = False
+                self._hdr_popover_open = False
+            self._reposition_toolbar()
+            self._reposition_mode_hud()
+            self.update()
+            return self._chrome_hidden
 
-            # Close (Vista Ruby Glass Orb)
-            close_btn = AeroGelButton("✕", variant="ruby", parent=self.toolbar)
-            close_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-            close_btn.clicked.connect(self.close)
-            layout.addWidget(close_btn)
+        def dismiss_open_flyouts(self) -> bool:
+            """Dismisses any open anchored flyout (Annotate palette, HDR popover, expanded Mode HUD) without closing the overlay."""
+            dismissed = False
+            if getattr(self, "_annotate_palette_open", False):
+                self._annotate_palette_open = False
+                if hasattr(self, "annotate_btn") and self.annotate_btn is not None:
+                    self.annotate_btn.blockSignals(True)
+                    self.annotate_btn.setChecked(False)
+                    self.annotate_btn.blockSignals(False)
+                if hasattr(self, "annotate_palette") and self.annotate_palette is not None:
+                    self.annotate_palette.hide()
+                dismissed = True
+            if getattr(self, "_hdr_popover_open", False):
+                self._hdr_popover_open = False
+                if hasattr(self, "hdr_popover") and self.hdr_popover is not None:
+                    self.hdr_popover.hide()
+                dismissed = True
+            if getattr(self, "_mode_hud_expanded", False) and self.has_selection:
+                self._mode_hud_expanded = False
+                self._reposition_mode_hud()
+                dismissed = True
+            if dismissed:
+                self.update()
+            return dismissed
 
-            self.toolbar.adjustSize()
-            self.toolbar.hide()
+        def show_export_format_menu(self) -> None:
+            """Shows the output format selection menu. Opening this menu NEVER triggers a save."""
+            if not self.is_genuine_hdr_available:
+                self.set_export_format("hdr_exr", show_warning_on_sdr=True)
+                return
+            menu = QMenu(self)
+            order = [
+                f
+                for f in VALID_EXPORT_FORMATS
+                if f not in ("hdr_jxr", "dual_png_jxr") or is_jxr_codec_available()
+            ]
+            for fmt in order:
+                label = EXPORT_FORMAT_LABELS.get(fmt, fmt)
+                prefix = "✓ " if fmt == self.export_format else "   "
+                act = menu.addAction(f"{prefix}{label}")
+                act.triggered.connect(lambda _c=False, f_id=fmt: self.set_export_format(f_id, show_warning_on_sdr=False))
+            anchor = self.export_format_btn.mapToGlobal(QPoint(0, self.export_format_btn.height() + 4))
+            menu.exec(anchor)
 
-            # Build slim, context-sensitive secondary Frutiger Aqua toolbar for Thickness & Paint Bucket controls
-            self._build_context_toolbar()
+        def show_more_actions_menu(self) -> None:
+            """Shows the overflow / secondary actions menu (HDR Studio, HDR White, Pin, Undo/Redo, Save As, Hide Controls)."""
+            menu = QMenu(self)
+            if self.is_genuine_hdr_available:
+                act_studio = menu.addAction("HDR Studio… (Ctrl+H)")
+                act_studio.triggered.connect(lambda _c=False: self.open_hdr_studio())
+                act_hdr = menu.addAction(f"HDR White ({int(round(self.current_white_scale * 80))} nits)…")
+                act_hdr.triggered.connect(lambda _c=False: self.toggle_hdr_popover(True))
+                menu.addSeparator()
+            act_pin = menu.addAction("Pin to Screen (Ctrl+P)")
+            act_pin.triggered.connect(lambda _c=False: self.pin_snip())
+            if hasattr(self, "ocr_btn") and not self.ocr_btn.isVisible():
+                act_ocr = menu.addAction("Extract Text (OCR) (O)")
+                act_ocr.triggered.connect(lambda _c=False: self.ocr_snip())
+            menu.addSeparator()
+            act_undo = menu.addAction("Undo (Ctrl+Z)")
+            act_undo.setEnabled(bool(self.annotations))
+            act_undo.triggered.connect(lambda _c=False: self.undo_annotation())
+            act_redo = menu.addAction("Redo (Ctrl+Y)")
+            act_redo.setEnabled(bool(self.redo_stack))
+            act_redo.triggered.connect(lambda _c=False: self.redo_annotation())
+            menu.addSeparator()
+            act_save_as = menu.addAction("Save As… (Ctrl+Alt+S)")
+            act_save_as.triggered.connect(lambda _c=False: self.save_snip_as())
+            act_quick = menu.addAction("Quick Save + Copy (Ctrl+Shift+S)")
+            act_quick.triggered.connect(lambda _c=False: self.quick_save_snip())
+            menu.addSeparator()
+            act_hide = menu.addAction("Hide Controls (H)")
+            act_hide.triggered.connect(lambda _c=False: self.set_chrome_hidden(True))
+            anchor = self.more_btn.mapToGlobal(QPoint(0, self.more_btn.height() + 4))
+            menu.exec(anchor)
+
+        def visible_resting_toolbar_targets(self) -> List[QWidget]:
+            """Returns the list of currently visible clickable hit targets on the primary floating toolbar."""
+            if not hasattr(self, "toolbar") or self.toolbar is None:
+                return []
+            return [
+                child
+                for child in self.toolbar.children()
+                if isinstance(child, QPushButton) and child.isVisible()
+            ]
 
         def _build_mode_hud_bar(self) -> None:
             """
@@ -11369,8 +13153,16 @@ if HAS_QT:
             hud_layout.setContentsMargins(10, 5, 10, 5)
             hud_layout.setSpacing(6)
 
-            mode_lbl = AeroToolbarLabel("Mode:", tint_hex="#B8F8FF", parent=self.mode_hud_bar)
-            hud_layout.addWidget(mode_lbl)
+            self._mode_hud_title_lbl = AeroToolbarLabel("Mode:", tint_hex="#B8F8FF", parent=self.mode_hud_bar)
+            hud_layout.addWidget(self._mode_hud_title_lbl)
+
+            self.mode_collapse_btn = AeroGelButton("Mode: Region ▾", variant="glass", parent=self.mode_hud_bar)
+            self.mode_collapse_btn.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+            self.mode_collapse_btn.setAccessibleName("Change capture mode")
+            self.mode_collapse_btn.setToolTip("Switch capture mode: Region (1), Window (2), Monitor (3), Delay (5)")
+            self.mode_collapse_btn.clicked.connect(self._toggle_mode_hud_expanded)
+            self.mode_collapse_btn.hide()
+            hud_layout.addWidget(self.mode_collapse_btn)
 
             self.mode_hud_buttons: Dict[str, AeroGelButton] = {}
             mode_specs = [
@@ -11418,29 +13210,69 @@ if HAS_QT:
             self.delay_hud_btn.clicked.connect(self._show_delay_hud_menu)
             hud_layout.addWidget(self.delay_hud_btn)
 
-            hud_close_btn = AeroGelButton("✕", variant="ruby", parent=self.mode_hud_bar)
-            hud_close_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-            hud_close_btn.setToolTip("Cancel Capture (Esc)")
-            hud_close_btn.clicked.connect(self.close)
-            hud_layout.addWidget(hud_close_btn)
+            self.hud_close_btn = AeroGelButton("✕", variant="ruby", parent=self.mode_hud_bar)
+            self.hud_close_btn.setFixedWidth(30)
+            self.hud_close_btn.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+            self.hud_close_btn.setAccessibleName("Cancel capture")
+            self.hud_close_btn.setToolTip("Cancel Capture (Esc)")
+            self.hud_close_btn.clicked.connect(self.close)
+            hud_layout.addWidget(self.hud_close_btn)
 
             self.mode_hud_bar.adjustSize()
             self._reposition_mode_hud()
             self.mode_hud_bar.show()
             self.mode_hud_bar.raise_()
 
+        def _toggle_mode_hud_expanded(self) -> None:
+            self._mode_hud_expanded = not getattr(self, "_mode_hud_expanded", False)
+            self._reposition_mode_hud()
+
+        def _sync_mode_hud_collapsed_state(self) -> None:
+            collapsed = (
+                self.has_selection
+                and not getattr(self, "_mode_hud_expanded", False)
+            )
+            mode_names = {
+                "region": "Region",
+                "window": "Window",
+                "fullscreen": "Monitor",
+                "ocr": "OCR",
+            }
+            cur_name = mode_names.get(getattr(self, "capture_workflow_mode", "region"), "Region")
+            if hasattr(self, "mode_collapse_btn"):
+                self.mode_collapse_btn.setText(f"Mode: {cur_name} ▾")
+                self.mode_collapse_btn.setVisible(collapsed)
+            if hasattr(self, "_mode_hud_title_lbl"):
+                self._mode_hud_title_lbl.setVisible(not collapsed)
+            for mid, btn in getattr(self, "mode_hud_buttons", {}).items():
+                btn.setVisible(not collapsed)
+            if hasattr(self, "win_client_area_btn"):
+                self.win_client_area_btn.setVisible((not collapsed) and self.capture_workflow_mode == "window")
+            if hasattr(self, "change_display_btn"):
+                self.change_display_btn.setVisible((not collapsed) and self.capture_workflow_mode == "window")
+            if hasattr(self, "delay_hud_btn"):
+                self.delay_hud_btn.setVisible(not collapsed)
+            if hasattr(self, "hud_close_btn"):
+                self.hud_close_btn.setVisible(not collapsed)
+
         def _reposition_mode_hud(self) -> None:
             if not hasattr(self, "mode_hud_bar") or self.mode_hud_bar is None:
                 return
+            if getattr(self, "_chrome_hidden", False) or self.interaction_mode in ("creating", "moving", "resizing"):
+                self.mode_hud_bar.hide()
+                return
+            self._sync_mode_hud_collapsed_state()
             if self.mode_hud_bar.layout() is not None:
                 self.mode_hud_bar.layout().activate()
             self.mode_hud_bar.adjustSize()
             hw = self.mode_hud_bar.width()
-            hh = self.mode_hud_bar.height()
-            hx = max(10, (self.width() - hw) // 2)
-            hy = 14
-            self.mode_hud_bar.move(hx, hy)
-            self.mode_hud_bar.invalidate_backdrop()
+            hx = max(10, min(self.width() - hw - 10, (self.width() - hw) // 2))
+            hy = 12
+            new_pos = QPoint(hx, hy)
+            moved = self.mode_hud_bar.pos() != new_pos
+            if moved:
+                self.mode_hud_bar.move(new_pos)
+            self.mode_hud_bar.invalidate_backdrop_if_needed(force=moved)
             self.mode_hud_bar.show()
             self.mode_hud_bar.raise_()
 
@@ -11474,6 +13306,54 @@ if HAS_QT:
             self.close()
             self.delayed_capture_requested.emit(sec, eff_target)
 
+        def select_region(self, x: float, y: float, w: float, h: float) -> QRectF:
+            """
+            Programmatically set the active capture selection in overlay-local logical coordinates.
+            Normalizes `(x, y, w, h)` via `QRectF(...).normalized()` and synchronizes `has_selection`,
+            `selection_rect`, interaction state, filter clip caches, toolbar positioning, and repaint.
+            """
+            self.cancel_active_flood_fill()
+            norm_rect = QRectF(float(x), float(y), float(w), float(h)).normalized()
+            self.selection_rect = norm_rect
+            self.has_selection = norm_rect.width() > 0.0 and norm_rect.height() > 0.0
+            self.interaction_mode = "none"
+            self.active_handle = -1
+            self.dragging_annotation = None
+            self._badge_cached_rect = None
+            self._badge_frosted_pix = None
+            if any(it.effective_tool_kind()[0] in ("blur", "pixelate") for it in self.annotations):
+                self._committed_cache_dirty = True
+            self._reposition_toolbar()
+            if hasattr(self, "mode_hud_bar") and self.mode_hud_bar is not None:
+                self._reposition_mode_hud()
+            self.update()
+            return self.selection_rect
+
+        def simulate_region_drag(self, x0: float, y0: float, x1: float, y1: float) -> QRectF:
+            """Simulate left-button press -> drag -> release on the real Qt capture overlay."""
+            self.cancel_active_flood_fill()
+            p0 = QPointF(float(x0), float(y0))
+            p1 = QPointF(float(x1), float(y1))
+            self.has_selection = True
+            self.interaction_mode = "creating"
+            self.drag_start_pos = p0
+            self.selection_rect = QRectF(p0, p1).normalized()
+            self._badge_cached_rect = None
+            self._badge_frosted_pix = None
+            self.interaction_mode = "none"
+            self.active_handle = -1
+            if (
+                getattr(self, "capture_workflow_mode", "region") == "ocr"
+                and self.selection_rect.width() >= 6.0
+                and self.selection_rect.height() >= 6.0
+            ):
+                self.update()
+                QTimer.singleShot(0, self.ocr_snip)
+                return self.selection_rect
+            self._reposition_toolbar()
+            self.update()
+            return self.selection_rect
+
         def toggle_window_client_area_mode(self, checked: Optional[bool] = None) -> bool:
             new_val = (not self.window_capture_controller.client_only) if checked is None else bool(checked)
             self.window_capture_controller.set_client_only(new_val)
@@ -11483,9 +13363,9 @@ if HAS_QT:
                 self.win_client_area_btn.blockSignals(False)
             if self.window_capture_controller.locked_local_rect is not None and self.has_selection:
                 lx, ly, lw, lh = self.window_capture_controller.locked_local_rect
-                self.selection_rect = QRectF(float(lx), float(ly), float(lw), float(lh))
-                self._reposition_toolbar()
-            self.update()
+                self.select_region(float(lx), float(ly), float(lw), float(lh))
+            else:
+                self.update()
             return new_val
 
         def set_capture_workflow_mode(self, mode: str) -> str:
@@ -11508,9 +13388,7 @@ if HAS_QT:
 
             if norm == "fullscreen":
                 self.window_capture_controller.clear_locked_selection()
-                self.has_selection = True
-                self.selection_rect = QRectF(0.0, 0.0, float(self.width()), float(self.height()))
-                self._reposition_toolbar()
+                self.select_region(0.0, 0.0, float(self.width()), float(self.height()))
             elif norm == "window":
                 if prev_mode != "window":
                     self.has_selection = False
@@ -11551,11 +13429,7 @@ if HAS_QT:
             if res is None:
                 return None
             win, (lx, ly, lw, lh) = res
-            self.has_selection = True
-            self.selection_rect = QRectF(float(lx), float(ly), float(lw), float(lh))
-            self._reposition_toolbar()
-            self._reposition_mode_hud()
-            self.update()
+            self.select_region(float(lx), float(ly), float(lw), float(lh))
             return win
 
         def _build_context_toolbar(self) -> None:
@@ -12134,10 +14008,34 @@ if HAS_QT:
                 self.update()
             self.setFocus()
 
+        def effective_tone_map_params(self) -> ToneMapParameters:
+            """
+            Returns the authoritative per-capture `ToneMapParameters` for this overlay.
+            When HDR Studio settings have been applied (`self.studio_tone_map_params`),
+            returns that recipe (synchronized with `self.current_white_scale` if the user
+            subsequently moved the quick paper-white slider). Otherwise builds from `self.config`.
+            """
+            st_p = getattr(self, "studio_tone_map_params", None)
+            if st_p is not None:
+                return st_p.with_white_scale(float(self.current_white_scale))
+            return ToneMapParameters(
+                white_scale=float(self.current_white_scale),
+                mode=str(self.config.tone_map_mode),
+                knee_start=float(self.config.knee_start),
+                max_headroom=float(self.config.max_headroom),
+                auto_hdr_gamma22_fix=bool(self.config.auto_hdr_gamma22_fix),
+                boost_sdr_whites=bool(self.config.boost_sdr_whites),
+            ).clamped()
+
         def _on_hdr_slider_changed(self, nits: int) -> None:
             if self.frame.raw_scrgb_float is None:
                 return
             self.current_white_scale = max(nits / 80.0, 0.5)
+            if getattr(self, "studio_tone_map_params", None) is not None:
+                self.studio_tone_map_params = self.studio_tone_map_params.with_white_scale(
+                    self.current_white_scale
+                )
+            self._tone_map_dirty = True
             self.nits_value_label.setText(f"{nits}n")
             self._render_revision += 1
             self._render_debounce.start()
@@ -12153,27 +14051,20 @@ if HAS_QT:
                 return
             if full is None:
                 full = not self.hdr_slider.isSliderDown()
-            # When Diagnostic Safe Mode or `disable_async_tone_workers` is enabled,
-            # perform tone-mapping synchronously on the GUI thread without spawning QThreadPool jobs.
+            eff_p = self.effective_tone_map_params()
             if self.config.effective_async_workers_disabled:
                 pixels = (
                     self.frame.raw_scrgb_float
                     if full
                     else self.frame.raw_scrgb_float[::2, ::2, :]
                 )
-                rgb = tone_map_scrgb_to_srgb(
-                    pixels,
-                    white_scale=self.current_white_scale,
-                    mode=self.config.tone_map_mode,
-                    knee_start=self.config.knee_start,
-                    max_headroom=self.config.max_headroom,
-                    auto_hdr_gamma22_fix=self.config.auto_hdr_gamma22_fix,
-                    boost_sdr_whites=self.config.boost_sdr_whites,
-                )
+                rgb = tone_map_scrgb_to_srgb(pixels, params=eff_p)
                 self._display_is_preview = not bool(full)
                 if full:
                     self.frame.srgb_image = rgb
-                    self._last_full_scale = self.current_white_scale
+                    self._last_full_scale = eff_p.white_scale
+                    self._last_applied_tone_map_params = eff_p
+                    self._tone_map_dirty = False
                 self._rebuild_pixmap(rgb)
                 self.update()
                 return
@@ -12187,6 +14078,7 @@ if HAS_QT:
             if self._closed or self.frame.raw_scrgb_float is None:
                 return
             revision, white_scale, full = request
+            eff_p = self.effective_tone_map_params().with_white_scale(white_scale)
             self._render_running = True
             job = ToneRenderJob(
                 self._render_signals,
@@ -12194,12 +14086,13 @@ if HAS_QT:
                 revision,
                 white_scale,
                 full,
-                self.config.tone_map_mode,
-                self.config.knee_start,
-                self.config.max_headroom,
-                self.config.auto_hdr_gamma22_fix,
-                self.config.boost_sdr_whites,
+                eff_p.mode,
+                eff_p.knee_start,
+                eff_p.max_headroom,
+                eff_p.auto_hdr_gamma22_fix,
+                eff_p.boost_sdr_whites,
                 cancel_event=self._cancel_tone_event,
+                params=eff_p,
             )
             self._tone_pool.start(job)
 
@@ -12312,27 +14205,27 @@ if HAS_QT:
             _debug_perf_log(msg)
 
         def _ensure_full_resolution_export(self) -> None:
-            """Guarantees clipboard/saved output always uses full-resolution tone-mapped pixels."""
+            """Guarantees clipboard/saved output always uses full-resolution tone-mapped pixels matching effective_tone_map_params()."""
             if self.frame.raw_scrgb_float is None:
                 return
+            eff_p = self.effective_tone_map_params()
             if (
                 getattr(self.frame, "is_preview", False)
                 or self._display_is_preview
-                or abs(self._last_full_scale - self.current_white_scale) > 1e-5
+                or getattr(self, "_tone_map_dirty", False)
+                or abs(self._last_full_scale - eff_p.white_scale) > 1e-5
+                or getattr(self, "_last_applied_tone_map_params", None) != eff_p
             ):
                 t0 = time.perf_counter()
                 rgb = tone_map_scrgb_to_srgb(
                     self.frame.raw_scrgb_float,
-                    white_scale=self.current_white_scale,
-                    mode=self.config.tone_map_mode,
-                    knee_start=self.config.knee_start,
-                    max_headroom=self.config.max_headroom,
-                    auto_hdr_gamma22_fix=self.config.auto_hdr_gamma22_fix,
-                    boost_sdr_whites=self.config.boost_sdr_whites,
+                    params=eff_p,
                 )
                 self.frame.srgb_image = rgb
                 self.frame.is_preview = False
-                self._last_full_scale = self.current_white_scale
+                self._last_full_scale = eff_p.white_scale
+                self._last_applied_tone_map_params = eff_p
+                self._tone_map_dirty = False
                 self._display_is_preview = False
                 self._rebuild_pixmap(rgb)
                 DIAG_LOG.log(
@@ -12340,20 +14233,41 @@ if HAS_QT:
                     f"Full-resolution tone-map ensured for export in {(time.perf_counter() - t0)*1000:.1f} ms",
                 )
 
+        def _hide_chrome_for_drag(self) -> None:
+            """Suppresses unrelated chrome and pauses decorative animations during active pointer drag."""
+            AeroAnimationDirector.instance().set_interaction_paused(True)
+            self._annotate_palette_open = False
+            self._hdr_popover_open = False
+            for attr in ("toolbar", "context_toolbar", "annotate_palette", "hdr_popover", "mode_hud_bar"):
+                w = getattr(self, attr, None)
+                if w is not None:
+                    w.hide()
+
+        def _compute_selection_change_dirty_rect(self, old_r: QRectF, new_r: QRectF) -> QRect:
+            """Returns a tight dirty QRect covering old+new selection borders, handles, badge, and dim-mask delta."""
+            union_r = old_r.normalized().united(new_r.normalized())
+            dirty = QRectF(
+                union_r.left() - 28.0,
+                union_r.top() - 64.0,
+                max(union_r.width() + 56.0, 320.0),
+                union_r.height() + 92.0,
+            ).toRect().intersected(self.rect())
+            if self._badge_cached_rect is not None and not self._badge_cached_rect.isEmpty():
+                dirty = dirty.united(self._badge_cached_rect.adjusted(-12, -12, 12, 12)).intersected(self.rect())
+            return dirty
+
         def _invalidate_all_toolbars(self) -> None:
-            if hasattr(self, "toolbar") and self.toolbar is not None:
-                self.toolbar.invalidate_backdrop()
-            if hasattr(self, "context_toolbar") and self.context_toolbar is not None:
-                self.context_toolbar.invalidate_backdrop()
-            if hasattr(self, "mode_hud_bar") and self.mode_hud_bar is not None:
-                self.mode_hud_bar.invalidate_backdrop()
+            for attr in ("toolbar", "context_toolbar", "mode_hud_bar", "annotate_palette", "hdr_popover"):
+                tb = getattr(self, attr, None)
+                if tb is not None:
+                    tb.invalidate_backdrop()
 
         def _invalidate_toolbars_intersecting(self, dirty_rect: Optional[QRect] = None) -> None:
             """Only invalidates a floating toolbar's backdrop if `dirty_rect` overlaps its geometry."""
             if dirty_rect is None or dirty_rect.isEmpty():
                 self._invalidate_all_toolbars()
                 return
-            for attr in ("toolbar", "context_toolbar", "mode_hud_bar"):
+            for attr in ("toolbar", "context_toolbar", "mode_hud_bar", "annotate_palette", "hdr_popover"):
                 tb = getattr(self, attr, None)
                 if tb is not None and tb.isVisible() and tb.geometry().intersects(dirty_rect):
                     tb.invalidate_backdrop()
@@ -12648,12 +14562,55 @@ if HAS_QT:
                 return (x0 + dist * math.cos(snapped), y0 + dist * math.sin(snapped))
             return end
 
+        def _sync_resting_toolbar_overflow(self) -> None:
+            """Reflows secondary resting actions into More on narrow displays while keeping visible targets <= 7."""
+            avail_w = max(240, self.width() - 20)
+            # Default visibility: Pin on SDR (since export_format_btn is hidden), Pin in More on HDR
+            if hasattr(self, "pin_btn"):
+                self.pin_btn.setVisible(not self.is_genuine_hdr_available)
+            if hasattr(self, "ocr_btn"):
+                self.ocr_btn.setVisible(True)
+            if self.toolbar.layout() is not None:
+                self.toolbar.layout().activate()
+            self.toolbar.adjustSize()
+            if self.toolbar.width() > avail_w and hasattr(self, "pin_btn") and self.pin_btn.isVisible():
+                self.pin_btn.setVisible(False)
+                if self.toolbar.layout() is not None:
+                    self.toolbar.layout().activate()
+                self.toolbar.adjustSize()
+            if self.toolbar.width() > avail_w and hasattr(self, "ocr_btn") and self.ocr_btn.isVisible():
+                self.ocr_btn.setVisible(False)
+                if self.toolbar.layout() is not None:
+                    self.toolbar.layout().activate()
+                self.toolbar.adjustSize()
+
         def _reposition_toolbar(self) -> None:
             if not self.has_selection or self.selection_rect.width() < 10:
                 self.toolbar.hide()
-                if hasattr(self, "context_toolbar") and self.context_toolbar is not None:
-                    self.context_toolbar.hide()
+                for attr in ("context_toolbar", "annotate_palette", "hdr_popover", "restore_chrome_btn"):
+                    w = getattr(self, attr, None)
+                    if w is not None:
+                        w.hide()
                 return
+
+            if getattr(self, "_chrome_hidden", False):
+                self.toolbar.hide()
+                for attr in ("context_toolbar", "annotate_palette", "hdr_popover"):
+                    w = getattr(self, attr, None)
+                    if w is not None:
+                        w.hide()
+                if hasattr(self, "restore_chrome_btn") and self.restore_chrome_btn is not None:
+                    self.restore_chrome_btn.adjustSize()
+                    rx = max(10, self.width() - self.restore_chrome_btn.width() - 14)
+                    ry = max(10, self.height() - self.restore_chrome_btn.height() - 14)
+                    self.restore_chrome_btn.move(rx, ry)
+                    self.restore_chrome_btn.show()
+                    self.restore_chrome_btn.raise_()
+                return
+            elif hasattr(self, "restore_chrome_btn") and self.restore_chrome_btn is not None:
+                self.restore_chrome_btn.hide()
+
+            self._sync_resting_toolbar_overflow()
             r = self.selection_rect.normalized()
             tb_w = self.toolbar.width()
             tb_h = self.toolbar.height()
@@ -12661,6 +14618,7 @@ if HAS_QT:
             show_ctx = (
                 hasattr(self, "context_toolbar")
                 and self.context_toolbar is not None
+                and self.active_tool != "move"
                 and (
                     self.active_tool in STROKE_DRAWING_TOOLS
                     or self.active_tool in REGION_FILTER_TOOLS
@@ -12678,13 +14636,11 @@ if HAS_QT:
             gap = 6
             total_h = tb_h + (gap + ctx_h if show_ctx else 0)
 
-            tx = int(r.right() - tb_w)
-            if tx < 10:
-                tx = int(r.left())
-            if tx + tb_w > self.width() - 10:
-                tx = self.width() - tb_w - 10
-            tx = max(10, tx)
+            # Selection-centered horizontal placement, clamped to screen
+            tx = int(round(r.center().x() - tb_w / 2.0))
+            tx = max(10, min(self.width() - tb_w - 10, tx))
 
+            # Placement order: below selection -> above selection -> safe compact inside bottom
             placed_above = False
             ty = int(r.bottom() + 12)
             if ty + total_h > self.height() - 10:
@@ -12693,7 +14649,7 @@ if HAS_QT:
                     ty = ty_above
                     placed_above = True
                 else:
-                    ty = max(10, int(r.bottom() - total_h - 12))
+                    ty = max(10, min(self.height() - total_h - 10, int(r.bottom() - total_h - 12)))
 
             if show_ctx and placed_above:
                 ctx_y = ty
@@ -12703,28 +14659,76 @@ if HAS_QT:
                 ctx_y = main_y + tb_h + gap
 
             new_pos = QPoint(tx, max(10, min(self.height() - tb_h - 10, main_y)))
-            if self.toolbar.pos() != new_pos:
+            tb_moved = self.toolbar.pos() != new_pos
+            if tb_moved:
                 self.toolbar.move(new_pos)
-            self.toolbar.invalidate_backdrop()
+            self.toolbar.invalidate_backdrop_if_needed(force=tb_moved)
             self.toolbar.show()
             self.toolbar.raise_()
 
             if show_ctx:
-                ctx_x = int(new_pos.x() + tb_w - ctx_w)
-                if ctx_x < 10:
-                    ctx_x = int(new_pos.x())
-                if ctx_x + ctx_w > self.width() - 10:
-                    ctx_x = self.width() - ctx_w - 10
-                ctx_x = max(10, ctx_x)
+                ctx_x = int(round(new_pos.x() + (tb_w - ctx_w) / 2.0))
+                ctx_x = max(10, min(self.width() - ctx_w - 10, ctx_x))
                 ctx_y_clamped = max(10, min(self.height() - ctx_h - 10, ctx_y))
                 ctx_pos = QPoint(ctx_x, ctx_y_clamped)
-                if self.context_toolbar.pos() != ctx_pos:
+                ctx_moved = self.context_toolbar.pos() != ctx_pos
+                if ctx_moved:
                     self.context_toolbar.move(ctx_pos)
-                self.context_toolbar.invalidate_backdrop()
+                self.context_toolbar.invalidate_backdrop_if_needed(force=ctx_moved)
                 self.context_toolbar.show()
                 self.context_toolbar.raise_()
             elif hasattr(self, "context_toolbar") and self.context_toolbar is not None:
                 self.context_toolbar.hide()
+
+            # Position anchored Annotate Palette (clamped to screen)
+            if hasattr(self, "annotate_palette") and self.annotate_palette is not None:
+                if getattr(self, "_annotate_palette_open", False):
+                    if self.annotate_palette.layout() is not None:
+                        self.annotate_palette.layout().activate()
+                    self.annotate_palette.adjustSize()
+                    pw_w = self.annotate_palette.width()
+                    pw_h = self.annotate_palette.height()
+                    px = max(8, min(self.width() - pw_w - 8, new_pos.x()))
+                    # Open below toolbar if room, else above toolbar
+                    below_anchor = (ctx_y + ctx_h + gap) if (show_ctx and not placed_above) else (new_pos.y() + tb_h + gap)
+                    above_anchor = (ctx_y - pw_h - gap) if (show_ctx and placed_above) else (new_pos.y() - pw_h - gap)
+                    if below_anchor + pw_h <= self.height() - 8:
+                        py = below_anchor
+                    elif above_anchor >= 8:
+                        py = above_anchor
+                    else:
+                        py = max(8, min(self.height() - pw_h - 8, below_anchor))
+                    pal_pos = QPoint(px, py)
+                    pal_moved = self.annotate_palette.pos() != pal_pos
+                    if pal_moved:
+                        self.annotate_palette.move(pal_pos)
+                    self.annotate_palette.invalidate_backdrop_if_needed(force=pal_moved)
+                    self.annotate_palette.show()
+                    self.annotate_palette.raise_()
+                else:
+                    self.annotate_palette.hide()
+
+            # Position anchored HDR Popover (HDR only, clamped to screen)
+            if hasattr(self, "hdr_popover") and self.hdr_popover is not None:
+                if getattr(self, "_hdr_popover_open", False) and self.is_genuine_hdr_available:
+                    if self.hdr_popover.layout() is not None:
+                        self.hdr_popover.layout().activate()
+                    self.hdr_popover.adjustSize()
+                    hw_w = self.hdr_popover.width()
+                    hw_h = self.hdr_popover.height()
+                    hx = max(8, min(self.width() - hw_w - 8, new_pos.x() + tb_w - hw_w))
+                    hy = new_pos.y() + tb_h + gap
+                    if hy + hw_h > self.height() - 8:
+                        hy = max(8, new_pos.y() - hw_h - gap)
+                    hp_pos = QPoint(hx, hy)
+                    hp_moved = self.hdr_popover.pos() != hp_pos
+                    if hp_moved:
+                        self.hdr_popover.move(hp_pos)
+                    self.hdr_popover.invalidate_backdrop_if_needed(force=hp_moved)
+                    self.hdr_popover.show()
+                    self.hdr_popover.raise_()
+                else:
+                    self.hdr_popover.hide()
 
         # ---------------------------------------------------------------------
         # Painting (4-Layer Cached Pipeline: Static BG + Committed Cache + Active Preview + UI Chrome)
@@ -12854,12 +14858,17 @@ if HAS_QT:
             has_committed_filters = any(
                 it.effective_tool_kind()[0] in ("blur", "pixelate") for it in self.annotations
             )
+            curr_ann_sig = self._annotations_fast_signature()
             if (
                 getattr(self, "_committed_cache_dirty", True)
                 or getattr(self, "_composite_committed_pixmap", None) is None
                 or self._composite_committed_pixmap.size() != self.size()
                 or (has_committed_filters and getattr(self, "_committed_filter_sel_rect", None) != cur_sel_int)
+                or curr_ann_sig != getattr(self, "_last_committed_ann_signature", None)
             ):
+                for _it in self.annotations:
+                    if hasattr(_it, "invalidate_render_cache"):
+                        _it.invalidate_render_cache()
                 self._rebuild_committed_annotations_cache()
 
             painter = QPainter(self)
@@ -12874,7 +14883,9 @@ if HAS_QT:
                 painter.drawPixmap(self.rect(), self.bg_pixmap)
                 self._draw_all_annotations(painter, include_current=False)
 
-            # 3. Draw Layer 3 (Active In-Progress Stroke / Tool Preview ONLY)
+            # 3. Draw Layer 3 (Active In-Progress Stroke / Lifted Dragged Annotation)
+            if getattr(self, "_dragging_annotation_excluded", False) and self.dragging_annotation is not None:
+                self._draw_single_annotation(painter, self.dragging_annotation)
             if self.current_annotation is not None:
                 cur_family, _ = self.current_annotation.effective_tool_kind()
                 self._draw_single_annotation(painter, self.current_annotation)
@@ -13006,16 +15017,16 @@ if HAS_QT:
                         (r.left(), r.top(), r.width(), r.height())
                     )
                     hdr_tag = (
-                        f"  •  HDR @ {int(round(self.current_white_scale * 80))} nits"
+                        " • HDR"
                         if self.frame.is_hdr_surface
                         else (
-                            "  •  DIAGNOSTIC SDR-ONLY (DXGI BYPASSED)"
+                            " • SDR (DXGI Off)"
                             if self.config.disable_native_hdr_capture
-                            else "  •  SDR"
+                            else ""
                         )
                     )
                     safe_tag = (
-                        "  •  [SAFE MODE]" if self.config.is_safe_mode_active else ""
+                        " • Safe Mode" if self.config.is_safe_mode_active else ""
                     )
                     wf_mode_now = getattr(self, "capture_workflow_mode", "region")
                     locked_w = (
@@ -13023,25 +15034,28 @@ if HAS_QT:
                         if (wf_mode_now == "window" and hasattr(self, "window_capture_controller"))
                         else None
                     )
-                    tool_tag = (
-                        "  •  Text Capture (Auto-OCR on release)"
-                        if wf_mode_now == "ocr"
-                        else (
-                            f"  •  Window: {(locked_w.title or locked_w.class_name)[:36]}"
-                            if locked_w is not None
-                            else (
-                                f"  •  Fill Tol: {self.fill_tolerance} ({self.fill_opacity}%)"
-                                if self.active_tool == "fill"
-                                else f"  •  Stroke: {self.stroke_width}px"
-                            )
-                        )
+                    is_stroke_relevant = (
+                        self.active_tool in STROKE_DRAWING_TOOLS
+                        or (self.active_tool in REGION_FILTER_TOOLS and self.filter_shape_mode == "brush")
                     )
+                    if wf_mode_now == "ocr":
+                        tool_tag = " • OCR"
+                    elif locked_w is not None:
+                        tool_tag = f" • {(locked_w.title or locked_w.class_name)[:28]}"
+                    elif self.active_tool == "redact":
+                        tool_tag = " • Redact"
+                    elif self.active_tool == "fill":
+                        tool_tag = f" • Fill {self.fill_opacity}%"
+                    elif is_stroke_relevant:
+                        tool_tag = f" • {self.stroke_width}px"
+                    else:
+                        tool_tag = ""
                     dim_text = f"{phys_w} × {phys_h} px{hdr_tag}{tool_tag}{safe_tag}"
                     font = QFont("Segoe UI", 9, QFont.Weight.Bold)
                     painter.setFont(font)
                     fm = painter.fontMetrics()
-                    tw = fm.horizontalAdvance(dim_text) + 34
-                    th = fm.height() + 12
+                    tw = fm.horizontalAdvance(dim_text) + 32
+                    th = fm.height() + 10
                     bx = max(6.0, min(float(self.width() - tw - 6), r.left()))
                     by = r.top() - th - 9.0
                     if by < 6.0:
@@ -13050,12 +15064,15 @@ if HAS_QT:
                     badge_int_rect = badge_rect.toRect()
 
                     if badge_int_rect.adjusted(-4, -4, 4, 4).intersects(dirty_rc):
-                        if (
+                        actively_dragging = self.interaction_mode in ("creating", "moving", "resizing")
+                        if not actively_dragging and (
                             self._badge_cached_rect != badge_int_rect
                             or self._badge_frosted_pix is None
                         ):
                             self._badge_cached_rect = QRect(badge_int_rect)
                             self._badge_frosted_pix = self._sample_frosted_region(badge_int_rect)
+                        elif actively_dragging:
+                            self._badge_cached_rect = QRect(badge_int_rect)
 
                         draw_frutiger_glass_panel(
                             painter,
@@ -13417,7 +15434,12 @@ if HAS_QT:
             only_vector_strokes: bool = False,
             skip_region_filters: bool = False,
         ) -> None:
-            raw_items = list(self.annotations)
+            excl = (
+                self.dragging_annotation
+                if getattr(self, "_dragging_annotation_excluded", False) and not include_current
+                else None
+            )
+            raw_items = [it for it in self.annotations if it is not excl]
             if include_current and self.current_annotation is not None:
                 raw_items.append(self.current_annotation)
             # Coherent 3-Pass Non-Destructive Layer Stack:
@@ -13637,6 +15659,17 @@ if HAS_QT:
             pos = event.position()
             self._cursor_pos_local = pos
 
+            # Never draw or start a selection behind any visible toolbar, palette, popover, or HUD chrome
+            pt_int = QPoint(int(round(pos.x())), int(round(pos.y())))
+            for chrome_attr in ("annotate_palette", "hdr_popover", "context_toolbar", "toolbar", "mode_hud_bar", "restore_chrome_btn"):
+                cw = getattr(self, chrome_attr, None)
+                if cw is not None and cw.isVisible() and cw.geometry().contains(pt_int):
+                    return
+
+            # Clicking canvas outside an open flyout dismisses the flyout cleanly
+            if getattr(self, "_annotate_palette_open", False) or getattr(self, "_hdr_popover_open", False):
+                self.dismiss_open_flyouts()
+
             # Window mode always selects the *clicked* desktop window. Do this before
             # resize handles or selection movement can steal the mouse event.
             if getattr(self, "capture_workflow_mode", "region") == "window":
@@ -13656,9 +15689,7 @@ if HAS_QT:
                 self.active_handle = h_idx
                 self.drag_start_pos = pos
                 self.rect_at_drag_start = QRectF(self.selection_rect.normalized())
-                self.toolbar.hide()
-                if hasattr(self, "context_toolbar") and self.context_toolbar is not None:
-                    self.context_toolbar.hide()
+                self._hide_chrome_for_drag()
                 return
 
             # 2b. If no selection yet (Region / OCR mode), drag creates the selection box
@@ -13668,9 +15699,7 @@ if HAS_QT:
                 self.interaction_mode = "creating"
                 self.drag_start_pos = pos
                 self.selection_rect = QRectF(pos, pos)
-                self.toolbar.hide()
-                if hasattr(self, "context_toolbar") and self.context_toolbar is not None:
-                    self.context_toolbar.hide()
+                self._hide_chrome_for_drag()
                 self.update()
                 return
 
@@ -13680,9 +15709,7 @@ if HAS_QT:
                 self.interaction_mode = "moving"
                 self.drag_start_pos = pos
                 self.rect_at_drag_start = QRectF(self.selection_rect.normalized())
-                self.toolbar.hide()
-                if hasattr(self, "context_toolbar") and self.context_toolbar is not None:
-                    self.context_toolbar.hide()
+                self._hide_chrome_for_drag()
                 return
 
             # 3b. If Eyedropper tool is active, allow sampling from anywhere on the screen
@@ -13720,14 +15747,15 @@ if HAS_QT:
                                 self.interaction_mode = "moving_annotation"
                                 self.dragging_annotation = existing_it
                                 self.annotation_drag_last_pos = pos
-                                self.update()
+                                self._dragging_annotation_excluded = True
+                                self._rebuild_committed_annotations_cache()
+                                AeroAnimationDirector.instance().set_interaction_paused(True)
+                                self.update(self._compute_annotation_dirty_rect(existing_it))
                                 return
                     self.interaction_mode = "moving"
                     self.drag_start_pos = pos
                     self.rect_at_drag_start = QRectF(sel_norm)
-                    self.toolbar.hide()
-                    if hasattr(self, "context_toolbar") and self.context_toolbar is not None:
-                        self.context_toolbar.hide()
+                    self._hide_chrome_for_drag()
                 elif self.active_tool == "fill":
                     self._start_flood_fill_at(pos)
                     self.setFocus()
@@ -13738,7 +15766,10 @@ if HAS_QT:
                             self.interaction_mode = "moving_annotation"
                             self.dragging_annotation = existing_it
                             self.annotation_drag_last_pos = pos
-                            self.update()
+                            self._dragging_annotation_excluded = True
+                            self._rebuild_committed_annotations_cache()
+                            AeroAnimationDirector.instance().set_interaction_paused(True)
+                            self.update(self._compute_annotation_dirty_rect(existing_it))
                             return
                     c_num = self.next_callout_number
                     callout_item = AnnotationItem(
@@ -13811,9 +15842,7 @@ if HAS_QT:
                 self.interaction_mode = "creating"
                 self.drag_start_pos = pos
                 self.selection_rect = QRectF(pos, pos)
-                self.toolbar.hide()
-                if hasattr(self, "context_toolbar") and self.context_toolbar is not None:
-                    self.context_toolbar.hide()
+                self._hide_chrome_for_drag()
                 self.update()
 
         def mouseMoveEvent(self, event) -> None:
@@ -13879,10 +15908,13 @@ if HAS_QT:
                 return
 
             if self.interaction_mode == "creating":
+                old_r = self.selection_rect.normalized()
                 self.selection_rect = QRectF(self.drag_start_pos, pos).normalized()
-                self.update()
+                dirty = self._compute_selection_change_dirty_rect(old_r, self.selection_rect)
+                self.update(dirty if not dirty.isEmpty() else self.rect())
 
             elif self.interaction_mode == "moving":
+                old_r = self.selection_rect.normalized()
                 delta = pos - self.drag_start_pos
                 new_r = self.rect_at_drag_start.translated(delta)
                 dx = 0.0
@@ -13896,9 +15928,11 @@ if HAS_QT:
                 elif new_r.bottom() > self.height():
                     dy = self.height() - new_r.bottom()
                 self.selection_rect = new_r.translated(dx, dy)
-                self.update()
+                dirty = self._compute_selection_change_dirty_rect(old_r, self.selection_rect)
+                self.update(dirty if not dirty.isEmpty() else self.rect())
 
             elif self.interaction_mode == "resizing":
+                old_r = self.selection_rect.normalized()
                 r = QRectF(self.rect_at_drag_start)
                 h = self.active_handle
                 if h in (0, 6, 7):
@@ -13910,19 +15944,22 @@ if HAS_QT:
                 if h in (4, 5, 6):
                     r.setBottom(pos.y())
                 self.selection_rect = r.normalized()
-                self.update()
+                dirty = self._compute_selection_change_dirty_rect(old_r, self.selection_rect)
+                self.update(dirty if not dirty.isEmpty() else self.rect())
 
             elif (
                 self.interaction_mode == "moving_annotation"
                 and self.dragging_annotation is not None
             ):
+                if not getattr(self, "_dragging_annotation_excluded", False):
+                    self._dragging_annotation_excluded = True
+                    self._rebuild_committed_annotations_cache()
                 old_dirty = self._compute_annotation_dirty_rect(self.dragging_annotation)
                 dx = pos.x() - self.annotation_drag_last_pos.x()
                 dy = pos.y() - self.annotation_drag_last_pos.y()
                 self.dragging_annotation.translate(dx, dy)
                 self.annotation_drag_last_pos = pos
                 new_dirty = self._compute_annotation_dirty_rect(self.dragging_annotation)
-                self._rebuild_committed_annotations_cache()
                 comb_dirty = old_dirty.united(new_dirty)
                 self.update(comb_dirty if not comb_dirty.isEmpty() else self.rect())
                 PERF_TELEMETRY.record_annotation_move((time.perf_counter() - t_move_0) * 1000.0)
@@ -14002,12 +16039,16 @@ if HAS_QT:
                 and self.dragging_annotation is not None
             ):
                 release_dirty = self._compute_annotation_dirty_rect(self.dragging_annotation)
+                self._dragging_annotation_excluded = False
+                self._bump_annotations_version()
                 self._rebuild_committed_annotations_cache()
                 self._invalidate_toolbars_intersecting(release_dirty)
 
+            self._dragging_annotation_excluded = False
             self.dragging_annotation = None
             self.interaction_mode = "none"
             self.active_handle = -1
+            AeroAnimationDirector.instance().set_interaction_paused(False)
 
             # When Text Capture mode ("ocr") is active, completing a valid region selection
             # automatically launches offline OCR without requiring a second button click.
@@ -14028,7 +16069,10 @@ if HAS_QT:
                     return
 
             if prev_interaction in ("creating", "moving", "resizing"):
+                self._badge_cached_rect = None
+                self._badge_frosted_pix = None
                 self._reposition_toolbar()
+                self._reposition_mode_hud()
                 self.update()
             else:
                 if not self.toolbar.isVisible():
@@ -14055,6 +16099,11 @@ if HAS_QT:
             elif key == Qt.Key.Key_Escape:
                 if self._fill_running:
                     self.cancel_active_flood_fill()
+                    return
+                if self.dismiss_open_flyouts():
+                    return
+                if getattr(self, "_chrome_hidden", False):
+                    self.set_chrome_hidden(False)
                     return
                 self.close()
             elif key == Qt.Key.Key_BracketLeft and not (
@@ -14089,6 +16138,8 @@ if HAS_QT:
                 self.redo_annotation()
             elif key == Qt.Key.Key_V:
                 self.set_tool("move")
+            elif key == Qt.Key.Key_P and (mods & Qt.KeyboardModifier.ControlModifier):
+                self.pin_snip()
             elif key == Qt.Key.Key_P:
                 self.set_tool("pen")
             elif key == Qt.Key.Key_R:
@@ -14116,8 +16167,11 @@ if HAS_QT:
                 self.update()
             elif key == Qt.Key.Key_T:
                 self.set_tool("text")
-            elif key == Qt.Key.Key_P and (mods & Qt.KeyboardModifier.ControlModifier):
-                self.pin_snip()
+            elif key == Qt.Key.Key_H and (mods & Qt.KeyboardModifier.ControlModifier):
+                self.open_hdr_studio()
+            elif key == Qt.Key.Key_H and not (mods & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier)):
+                if self.has_selection:
+                    self.set_chrome_hidden(not getattr(self, "_chrome_hidden", False))
             elif key == Qt.Key.Key_O:
                 self.ocr_snip()
             elif key == Qt.Key.Key_1 and not (mods & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier)):
@@ -14400,35 +16454,596 @@ if HAS_QT:
             self.setFocus()
             return None
 
+        @property
+        def is_genuine_hdr_available(self) -> bool:
+            """Returns True only when the capture holds genuine floating-point HDR scRGB data."""
+            raw_hdr = getattr(self.frame, "raw_scrgb_float", None)
+            return bool(
+                getattr(self.frame, "is_hdr_surface", False)
+                and isinstance(raw_hdr, np.ndarray)
+                and raw_hdr.dtype.kind == "f"
+                and raw_hdr.size > 0
+            )
+
+        def set_export_format(
+            self, fmt: str, *, show_warning_on_sdr: bool = True
+        ) -> Tuple[bool, str]:
+            """
+            Sets the active output format ('sdr_png', 'hdr_exr', 'dual_png_exr').
+            If the capture is SDR-only and an HDR format is requested, refuses to fabricate
+            HDR from SDR data, logs/displays a clear explanation, and keeps 'sdr_png'.
+            """
+            norm = normalize_export_format(fmt)
+            if norm in ("hdr_jxr", "dual_png_jxr") and not is_jxr_codec_available():
+                msg = JXR_UNAVAILABLE_ACTIONABLE_MESSAGE
+                self._export_status_messages.append(msg)
+                self.export_format = "dual_png_exr" if self.is_genuine_hdr_available else "sdr_png"
+                return False, msg
+            if norm in HDR_CAPABLE_EXPORT_FORMATS and not self.is_genuine_hdr_available:
+                msg = SDR_ONLY_HDR_DISABLED_REASON
+                self._export_status_messages.append(msg)
+                self.export_format = "sdr_png"
+                if hasattr(self, "export_format_btn") and self.export_format_btn is not None:
+                    self.export_format_btn.setText(self._compact_format_pill_text("sdr_png"))
+                    self.export_format_btn.setEnabled(False)
+                    self.export_format_btn.setToolTip(msg)
+                if show_warning_on_sdr:
+                    QMessageBox.information(
+                        self,
+                        f"{APP_NAME} — HDR Export Unavailable on SDR Capture",
+                        msg,
+                    )
+                return False, msg
+
+            self.export_format = norm
+            if hasattr(self, "export_format_btn") and self.export_format_btn is not None:
+                self.export_format_btn.setText(self._compact_format_pill_text(norm))
+                self.export_format_btn.setToolTip(
+                    f"Output Format: {EXPORT_FORMAT_LABELS.get(norm, 'SDR PNG')}\n"
+                    "Click to choose SDR PNG (.png), HDR OpenEXR (.exr), or Paired Dual Export (.exr + .png). "
+                    "Never triggers Save."
+                )
+                if hasattr(self, "toolbar") and self.toolbar is not None:
+                    self.toolbar.adjustSize()
+                    if self.has_selection and self.toolbar.isVisible():
+                        self._reposition_toolbar()
+            return True, EXPORT_FORMAT_LABELS.get(norm, "SDR PNG (.png)")
+
+        def cycle_export_format(self) -> str:
+            """Cycles the output format selector across ('sdr_png', 'hdr_exr', 'dual_png_exr')."""
+            if not self.is_genuine_hdr_available:
+                self.set_export_format("hdr_exr", show_warning_on_sdr=True)
+                return self.export_format
+            order = [
+                f
+                for f in VALID_EXPORT_FORMATS
+                if f not in ("hdr_jxr", "dual_png_jxr") or is_jxr_codec_available()
+            ]
+            idx = order.index(self.export_format) if self.export_format in order else 0
+            nxt = order[(idx + 1) % len(order)]
+            self.set_export_format(nxt, show_warning_on_sdr=False)
+            return self.export_format
+
+        def _compute_current_crop_rect_px(self) -> Tuple[int, int, int, int]:
+            """Computes the exact clamped physical framebuffer pixel crop rectangle `(cx, cy, cw, ch)`."""
+            self._sync_coordinate_scales()
+            raw_hdr = getattr(self.frame, "raw_scrgb_float", None)
+            if isinstance(raw_hdr, np.ndarray) and raw_hdr.ndim == 3:
+                img_h, img_w = int(raw_hdr.shape[0]), int(raw_hdr.shape[1])
+            else:
+                img_w = int(getattr(self.frame, "full_width", self.frame.srgb_image.shape[1]))
+                img_h = int(getattr(self.frame, "full_height", self.frame.srgb_image.shape[0]))
+            full_rect = QRect(0, 0, img_w, img_h)
+            if self.has_selection and self.selection_rect.width() > 2:
+                r = self.selection_rect.normalized()
+                cx, cy, cw, ch = self.coord_mapper.local_rect_to_image_crop_rect(
+                    (r.left(), r.top(), r.width(), r.height())
+                )
+                crop_rc = QRect(cx, cy, cw, ch).intersected(full_rect)
+                if crop_rc.isEmpty():
+                    crop_rc = full_rect
+            else:
+                crop_rc = full_rect
+            return (
+                int(crop_rc.x()),
+                int(crop_rc.y()),
+                max(1, int(crop_rc.width())),
+                max(1, int(crop_rc.height())),
+            )
+
+        def _collect_crop_redaction_boxes(
+            self, crop_rect_px: Tuple[int, int, int, int]
+        ) -> List[Tuple[int, int, int, int, str, Optional[np.ndarray]]]:
+            """Collects permanent redaction regions inside `crop_rect_px` for linear-scRGB scrubbing."""
+            cx, cy, cw, ch = crop_rect_px
+            out: List[Tuple[int, int, int, int, str, Optional[np.ndarray]]] = []
+            for item in self.annotations:
+                if item.effective_tool_kind()[0] == "redact":
+                    box_res = _compute_item_crop_bbox_and_mask(
+                        item, cw, ch, cx, cy, self._px_scale_x, self._px_scale_y
+                    )
+                    if box_res is not None:
+                        ix0, iy0, ix1, iy1, mask_arr = box_res
+                        out.append(
+                            (ix0, iy0, ix1, iy1, item.color or DEFAULT_REDACT_COLOR, mask_arr)
+                        )
+            return out
+
+        def extract_cropped_hdr_document(
+            self, *, require_hdr: bool = False
+        ) -> HdrCaptureDocument:
+            """
+            Snapshots the exact cropped selection into a non-destructive `HdrCaptureDocument`
+            BEFORE `self.frame.release_buffers()` is called during overlay shutdown.
+            Uses `self.effective_tone_map_params()` so any applied HDR Studio recipe is preserved.
+            """
+            crop_px = self._compute_current_crop_rect_px()
+            tm_params = self.effective_tone_map_params()
+            qt_dpr = (
+                float(self.target_screen.devicePixelRatio())
+                if getattr(self, "target_screen", None) is not None
+                else 1.0
+            )
+            mon_snap = None
+            mon_mgr = getattr(self, "monitor_profile_manager", None)
+            if mon_mgr is not None:
+                try:
+                    mon_snap = mon_mgr.resolve_profile_for_capture(self.frame).to_snapshot_dict()
+                except Exception:
+                    mon_snap = None
+            doc = HdrCaptureDocument.from_captured_frame(
+                self.frame,
+                crop_rect_px=crop_px,
+                tone_map_params=tm_params,
+                annotations=self.annotations,
+                annotation_reference_white_nits=getattr(self, "studio_annotation_white_nits", None),
+                monitor_profile_snapshot=mon_snap,
+                qt_dpr=qt_dpr,
+                rotation_degrees=int(getattr(self.frame, "rotation", 1)),
+                require_hdr=require_hdr,
+            )
+            uid = getattr(self, "_hdr_capture_uid", "") or doc.capture_id
+            self._hdr_capture_uid = uid
+            doc.capture_id = uid
+            return doc
+
+        def open_hdr_studio(self) -> HdrStudioWindow:
+            """
+            Launches and displays the interactive Frutiger Aqua `HdrStudioWindow` (`QDialog`)
+            for the current cropped selection.
+            Reuses any existing Studio instance when crop & annotations are unchanged, and
+            ensures `Apply to Capture` updates the overlay's tone-mapped SDR rendering without
+            mutating global `AppConfig` fields or double-compositing annotations.
+            """
+            crop_px = self._compute_current_crop_rect_px()
+            curr_ann_snap = HdrCaptureDocument.serialize_annotations_snapshot(self.annotations)
+            if curr_ann_snap != getattr(self, "_last_committed_ann_snapshot", None):
+                for _it in self.annotations:
+                    if hasattr(_it, "invalidate_render_cache"):
+                        _it.invalidate_render_cache()
+                self._committed_cache_dirty = True
+            existing = getattr(self, "_active_hdr_studio", None)
+            if (
+                existing is not None
+                and existing.document.crop_metadata.crop_x == crop_px[0]
+                and existing.document.crop_metadata.crop_y == crop_px[1]
+                and existing.document.crop_metadata.crop_width == crop_px[2]
+                and existing.document.crop_metadata.crop_height == crop_px[3]
+            ):
+                existing.reopen_studio(
+                    committed_params=self.effective_tone_map_params(),
+                    annotations_snapshot=curr_ann_snap,
+                    annotation_white_nits=getattr(self, "studio_annotation_white_nits", None),
+                )
+                return existing
+            if existing is not None:
+                try:
+                    existing.close()
+                except Exception:
+                    pass
+                self._active_hdr_studio = None
+
+            doc = self.extract_cropped_hdr_document(require_hdr=False)
+            if self._active_hdr_document is not None and self._active_hdr_document is not doc:
+                self._active_hdr_document.release()
+            self._active_hdr_document = doc
+
+            def _on_apply(applied_params: ToneMapParameters, _sdr_u8: np.ndarray) -> None:
+                self.studio_tone_map_params = applied_params.clamped()
+                self.current_white_scale = float(self.studio_tone_map_params.white_scale)
+                self.studio_annotation_white_nits = float(doc.annotation_reference_white_nits)
+                self._tone_map_dirty = True
+                if hasattr(self, "hdr_slider") and self.hdr_slider is not None:
+                    nits_int = int(round(self.studio_tone_map_params.sdr_white_nits))
+                    self.hdr_slider.blockSignals(True)
+                    self.hdr_slider.setValue(nits_int)
+                    self.hdr_slider.blockSignals(False)
+                    if hasattr(self, "nits_value_label") and self.nits_value_label is not None:
+                        self.nits_value_label.setText(f"{nits_int}n")
+                self._ensure_full_resolution_export()
+                self.update()
+
+            studio = HdrStudioWindow(
+                doc,
+                preset_store=getattr(self, "hdr_preset_store", None),
+                monitor_manager=getattr(self, "monitor_profile_manager", None),
+                save_dir=self.config.save_directory or str(Path.cwd()),
+                screenshot_prefix=getattr(self.config, "screenshot_prefix", DEFAULT_SCREENSHOT_PREFIX),
+                on_apply_to_overlay=_on_apply,
+                parent=self,
+            )
+            recorded_studio_keys: set = set()
+            studio_cb_lock = threading.Lock()
+            overlay_gui_ident = threading.get_ident()
+
+            def _on_studio_exported_durable(res: DualExportResult) -> None:
+                if res is None or not getattr(res, "ok", False) or getattr(res, "cancelled", False):
+                    return
+                key = (
+                    f"{getattr(res, 'capture_id', '')}:{getattr(res, 'shared_basename', '')}:"
+                    f"{'|'.join(str(p) for p in getattr(res, 'saved_paths', ()))}"
+                )
+                with studio_cb_lock:
+                    if key in recorded_studio_keys:
+                        res.history_persisted = True
+                        res.history_retry_pending = False
+                        res.history_persistence_error = ""
+                        return
+                    self._last_export_result = res
+                    durable_handler = getattr(self, "_durable_export_persistence_handler", None)
+                    if durable_handler is not None:
+                        durable_handler(
+                            res,
+                            overlay=self,
+                            studio=studio,
+                            receipt_key=key,
+                            retry_callback=_on_studio_exported_durable,
+                        )
+                    elif threading.get_ident() == overlay_gui_ident and not getattr(self, "_closed", False):
+                        self.export_completed.emit(res)
+                    recorded_studio_keys.add(key)
+                    res.history_persisted = True
+                    res.history_retry_pending = False
+                    res.history_persistence_error = ""
+
+            def _on_studio_export_gui_signal(res: DualExportResult) -> None:
+                if res is None or not getattr(res, "ok", False) or getattr(res, "cancelled", False):
+                    return
+                if getattr(res, "history_attempts", 0) == 0:
+                    _on_studio_exported_durable(res)
+                if threading.get_ident() == overlay_gui_ident and not getattr(self, "_closed", False):
+                    self.export_completed.emit(res)
+
+            studio.register_durable_export_callback(_on_studio_exported_durable)
+            studio.export_completed.connect(_on_studio_export_gui_signal)
+            if getattr(studio, "_has_qt_gui", False):
+                studio.show()
+                studio.raise_()
+                studio.activateWindow()
+            self._active_hdr_studio = studio
+            return studio
+
+        def create_export_job_snapshot(
+            self,
+            *,
+            export_format: str,
+            save_dir: str,
+            prefix: str,
+            rendered_pixmap: Optional[QPixmap] = None,
+            explicit_base_path: Optional[Path] = None,
+            conflict_policy: str = "fail",
+            overwrite_approved_paths: Sequence[Path | str] = (),
+            overwrite_approved_identities: Optional[Mapping[str, Tuple[str, int]]] = None,
+            copy_to_clipboard: bool = False,
+        ) -> ExportJobSnapshot:
+            """
+            Captures an immutable, thread-safe `ExportJobSnapshot` on the Qt GUI thread:
+              - Converts `QPixmap` to a standalone `uint8` RGB NumPy array (`sdr_rgb_array`) on the
+                GUI thread so the background worker thread never touches `QPixmap` or `QWidget`.
+              - Extracts a cropped `HdrCaptureDocument` and redaction masks when exporting `.exr`
+                or `dual_png_exr`.
+            """
+            norm_fmt = normalize_export_format(export_format)
+            pix = rendered_pixmap if rendered_pixmap is not None else self.render_final_cropped_pixmap()
+            self._active_export_pixmap = pix
+            sdr_arr: Optional[np.ndarray] = None
+            if norm_fmt in ("sdr_png", "dual_png_exr", "dual_png_jxr"):
+                sdr_arr = extract_thread_safe_sdr_rgb_array(pix)
+
+            hdr_doc: Optional[HdrCaptureDocument] = None
+            redact_boxes: List[Tuple[int, int, int, int, str, Optional[np.ndarray]]] = []
+            if norm_fmt in HDR_CAPABLE_EXPORT_FORMATS:
+                crop_px = self._compute_current_crop_rect_px()
+                redact_boxes = self._collect_crop_redaction_boxes(crop_px)
+                hdr_doc = self.extract_cropped_hdr_document(require_hdr=True)
+                # Transfer ownership of `hdr_doc` to the snapshot so `cleanup_resources()`
+                # does not prematurely release it while the worker is still running.
+                self._active_hdr_document = None
+
+            frozen_tm = self.effective_tone_map_params().clamped()
+            frozen_anns = HdrCaptureDocument.serialize_annotations_snapshot(self.annotations)
+            frozen_nits = float(
+                getattr(self, "studio_annotation_white_nits", None) or frozen_tm.sdr_white_nits
+            )
+            return ExportJobSnapshot(
+                job_id=_next_export_job_id(),
+                export_format=norm_fmt,
+                save_dir=str(save_dir),
+                prefix=str(prefix or DEFAULT_SCREENSHOT_PREFIX),
+                sdr_rgb_array=sdr_arr,
+                hdr_doc=hdr_doc,
+                exr_pixel_type=str(getattr(self.config, "exr_pixel_type", "HALF")),
+                exr_compression=str(getattr(self.config, "exr_compression", "zip")),
+                redaction_boxes_crop=redact_boxes,
+                explicit_base_path=Path(explicit_base_path) if explicit_base_path is not None else None,
+                conflict_policy=conflict_policy,
+                overwrite_approved_paths=tuple(Path(p) for p in overwrite_approved_paths),
+                overwrite_approved_identities=(
+                    dict(overwrite_approved_identities)
+                    if overwrite_approved_identities is not None
+                    else None
+                ),
+                copy_to_clipboard=bool(copy_to_clipboard),
+                workflow_mode=str(getattr(self, "capture_workflow_mode", "region")),
+                frozen_tone_map_params=frozen_tm,
+                frozen_annotations_snapshot=frozen_anns,
+                frozen_annotation_white_nits=frozen_nits,
+            )
+
+        def start_export_async(
+            self,
+            *,
+            export_format: Optional[str] = None,
+            save_dir: Optional[str] = None,
+            prefix: Optional[str] = None,
+            rendered_pixmap: Optional[QPixmap] = None,
+            explicit_base_path: Optional[Path] = None,
+            conflict_policy: str = "fail",
+            overwrite_approved_paths: Sequence[Path | str] = (),
+            overwrite_approved_identities: Optional[Mapping[str, Tuple[str, int]]] = None,
+            copy_to_clipboard: bool = False,
+        ) -> Optional[ExportJobSnapshot]:
+            """
+            Starts a bounded background export job off the Qt GUI thread and returns the
+            `ExportJobSnapshot` immediately without blocking UI input or repainting.
+            If an export is already in progress on this overlay, rejects duplicate rapid
+            triggers (`_rejected_concurrent_saves += 1`) to prevent unbounded worker queues.
+            """
+            if getattr(self, "_closed", False):
+                return None
+            if getattr(self, "_export_in_progress", False):
+                self._rejected_concurrent_saves += 1
+                DIAG_LOG.log("EXPORT_WORKER", "Ignored duplicate save request while export is already in progress.")
+                return None
+
+            eff_fmt = normalize_export_format(export_format or getattr(self, "export_format", "sdr_png"))
+            if eff_fmt in HDR_CAPABLE_EXPORT_FORMATS and not self.is_genuine_hdr_available:
+                self.set_export_format("sdr_png", show_warning_on_sdr=True)
+                return None
+
+            eff_dir = str(save_dir if save_dir is not None else (self.config.save_directory or "")).strip()
+            eff_pref = str(
+                prefix
+                if prefix is not None
+                else getattr(self.config, "screenshot_prefix", DEFAULT_SCREENSHOT_PREFIX)
+            )
+            snapshot = self.create_export_job_snapshot(
+                export_format=eff_fmt,
+                save_dir=eff_dir,
+                prefix=eff_pref,
+                rendered_pixmap=rendered_pixmap,
+                explicit_base_path=explicit_base_path,
+                conflict_policy=conflict_policy,
+                overwrite_approved_paths=overwrite_approved_paths,
+                overwrite_approved_identities=overwrite_approved_identities,
+                copy_to_clipboard=copy_to_clipboard,
+            )
+            self._export_in_progress = True
+            self._active_export_snapshot = snapshot
+            with _EXPORT_WORKER_LOCK:
+                _ACTIVE_EXPORT_SNAPSHOTS.add(snapshot)
+
+            if hasattr(self, "save_btn") and self.save_btn is not None:
+                self.save_btn.setEnabled(False)
+                self.save_btn.setText("Saving...")
+
+            job = HdrExportWorkerJob(self._export_signals, snapshot)
+            _get_export_qthread_pool().start(job)
+            return snapshot
+
+        def cancel_active_export(self, *, wait_ms: int = 1500) -> bool:
+            """Signals the active background export worker to cancel before file commit."""
+            snap = getattr(self, "_active_export_snapshot", None)
+            if snap is None:
+                return False
+            if snap.files_committed or (snap.result is not None and snap.result.ok):
+                snap.late_cancel_after_commit = True
+                if snap.result is not None:
+                    snap.result.late_cancel_ignored = True
+                return False
+            snap.cancel_event.set()
+            if snap.worker_proceed_event is not None:
+                snap.worker_proceed_event.set()
+            if wait_ms > 0:
+                snap.done_event.wait(timeout=max(0.01, float(wait_ms) / 1000.0))
+            if snap.files_committed or (snap.result is not None and snap.result.ok):
+                snap.late_cancel_after_commit = True
+                if snap.result is not None:
+                    snap.result.late_cancel_ignored = True
+                return False
+            return True
+
+        def _on_export_worker_finished(self, job_id: int, snapshot_obj: object) -> None:
+            if not isinstance(snapshot_obj, ExportJobSnapshot):
+                return
+            if snapshot_obj.finalized_on_gui:
+                return
+            self._finalize_export_snapshot(snapshot_obj, close_on_success=True)
+
+        def _finalize_export_snapshot(
+            self,
+            snapshot: ExportJobSnapshot,
+            *,
+            close_on_success: bool = True,
+        ) -> Optional[Path]:
+            if snapshot.finalized_on_gui:
+                return snapshot.result.primary_path if (snapshot.result and snapshot.result.ok) else None
+            snapshot.finalized_on_gui = True
+            self._export_in_progress = False
+            if self._active_export_snapshot is snapshot:
+                self._active_export_snapshot = None
+            with _EXPORT_WORKER_LOCK:
+                _ACTIVE_EXPORT_SNAPSHOTS.discard(snapshot)
+
+            if hasattr(self, "save_btn") and self.save_btn is not None and not getattr(self, "_closed", False):
+                self.save_btn.setEnabled(True)
+                self.save_btn.setText("Save")
+
+            self._last_export_snapshot = snapshot
+            res = snapshot.result
+            self._last_export_result = res
+            pix = self._active_export_pixmap
+            self._active_export_pixmap = None
+            snapshot.release_snapshot()
+
+            if snapshot.error is not None:
+                return None
+            if res is None or not res.ok or res.partial_failure or res.primary_path is None:
+                return None
+
+            out_path = res.primary_path
+            if snapshot.copy_to_clipboard and pix is not None:
+                copy_pixmap_to_clipboard_safely(pix)
+
+            DIAG_LOG.milestone(
+                "SAVE_SNIP",
+                f"Saved screenshot ({snapshot.export_format}) to '{out_path}' "
+                f"(copy_to_clipboard={snapshot.copy_to_clipboard})",
+            )
+            if not getattr(self, "_closed", False):
+                if pix is not None:
+                    self.capture_completed.emit(pix, snapshot.workflow_mode, str(out_path))
+                self.export_completed.emit(res)
+                if close_on_success:
+                    self.close()
+            return out_path
+
+        def _wait_and_finalize_export_snapshot(
+            self,
+            snapshot: ExportJobSnapshot,
+        ) -> Optional[Path]:
+            """
+            Pumps the Qt GUI event loop while `snapshot` executes on the background worker
+            thread so timers, animations, and repaint events remain responsive during 4K
+            HDR / Dual exports, then finalizes on the GUI thread.
+            """
+            while not snapshot.done_event.wait(timeout=0.002):
+                try:
+                    QApplication.processEvents()
+                except Exception:
+                    pass
+            try:
+                QApplication.processEvents()
+            except Exception:
+                pass
+            out_path = self._finalize_export_snapshot(snapshot, close_on_success=True)
+            if snapshot.error is not None:
+                raise snapshot.error
+            res = snapshot.result
+            if res is None or not res.ok or res.partial_failure or out_path is None:
+                raise RuntimeError(
+                    (res.error_message if res is not None else "")
+                    or "HDR / Dual export failed verification."
+                )
+            return out_path
+
+        def _prompt_save_as_overwrite_conflict(
+            self,
+            report: ExportPathConflictReport,
+            *,
+            conflict_resolution: Optional[str] = None,
+        ) -> Tuple[str, Sequence[Path | str]]:
+            """
+            Prompts the user when one or more target Save As paths (`stem.png`, `stem.exr`, or both)
+            already exist on disk, listing every existing file that would be affected.
+            """
+            msg_text = format_save_as_conflict_message(report)
+            title = f"{APP_NAME} — Confirm File Overwrite"
+            self.message_boxes.append(("question", title, msg_text))
+            self._export_status_messages.append(msg_text)
+
+            if conflict_resolution is not None:
+                norm_res = str(conflict_resolution).strip().lower()
+                if norm_res in ("overwrite", "overwrite_approved", "replace"):
+                    return ("overwrite_approved", report.existing_paths)
+                if norm_res in ("auto_rename", "rename", "keep_both", "keep_existing"):
+                    return ("auto_rename", ())
+                return ("cancel", ())
+
+            if self._save_as_conflict_callback is not None:
+                return self._save_as_conflict_callback(report)
+
+            msg_box = QMessageBox(self)
+            msg_box.setWindowTitle(title)
+            msg_box.setIcon(QMessageBox.Icon.Warning)
+            msg_box.setText(msg_text)
+            rename_btn = msg_box.addButton(
+                f"Save as '{report.suggested_stem}' (Keep Existing)",
+                QMessageBox.ButtonRole.AcceptRole,
+            )
+            overwrite_btn = msg_box.addButton(
+                f"Overwrite {len(report.existing_paths)} Listed File(s)",
+                QMessageBox.ButtonRole.DestructiveRole,
+            )
+            cancel_btn = msg_box.addButton("Cancel", QMessageBox.ButtonRole.RejectRole)
+            msg_box.setDefaultButton(rename_btn)
+            msg_box.setEscapeButton(cancel_btn)
+            self._last_conflict_msg_box = msg_box
+            msg_box.exec()
+
+            clicked = msg_box.clickedButton()
+            if clicked == rename_btn:
+                return ("auto_rename", ())
+            if clicked == overwrite_btn:
+                return ("overwrite_approved", report.existing_paths)
+            _ = cancel_btn
+            return ("cancel", ())
+
         def _save_to_default_directory(
-            self, *, copy_to_clipboard: bool = False
+            self, *, copy_to_clipboard: bool = False, async_mode: bool = False
         ) -> Optional[Path]:
             """
             Shared implementation for ordinary Save (Ctrl+S / green Save button) and
-            Quick Save (Ctrl+Shift+S). Writes directly into `config.save_directory`
-            using `_unique_screenshot_path()` and closes the overlay ONLY after saving succeeds.
+            Quick Save (Ctrl+Shift+S). Dispatches encoding and verification to the bounded
+            background export worker so large 4K HDR / Dual captures never block the Qt GUI thread.
+            Closes the overlay ONLY after all requested files are verified on disk.
             """
+            if getattr(self, "_export_in_progress", False):
+                self._rejected_concurrent_saves += 1
+                return None
+
             pix = self.render_final_cropped_pixmap()
+            eff_fmt = normalize_export_format(getattr(self, "export_format", "sdr_png"))
+            if eff_fmt in HDR_CAPABLE_EXPORT_FORMATS and not self.is_genuine_hdr_available:
+                self.set_export_format("sdr_png", show_warning_on_sdr=True)
+                return None
+
             while True:
                 target_dir_str = str(self.config.save_directory or "").strip()
+                pref = getattr(self.config, "screenshot_prefix", DEFAULT_SCREENSHOT_PREFIX)
                 try:
-                    out_path = save_screenshot_to_directory(
-                        pix, target_dir_str, prefix=getattr(self.config, "screenshot_prefix", DEFAULT_SCREENSHOT_PREFIX)
+                    snapshot = self.start_export_async(
+                        export_format=eff_fmt,
+                        save_dir=target_dir_str,
+                        prefix=pref,
+                        rendered_pixmap=pix,
+                        copy_to_clipboard=copy_to_clipboard,
                     )
-                    if copy_to_clipboard:
-                        copy_pixmap_to_clipboard_safely(pix)
-                    DIAG_LOG.milestone(
-                        "SAVE_SNIP",
-                        f"Saved full-resolution screenshot to '{out_path}' "
-                        f"(copy_to_clipboard={copy_to_clipboard})",
-                    )
-                    self.capture_completed.emit(
-                        pix,
-                        getattr(self, "capture_workflow_mode", "region"),
-                        str(out_path),
-                    )
-                    self.close()
-                    return out_path
+                    if snapshot is None:
+                        return None
+                    if async_mode:
+                        return None
+                    return self._wait_and_finalize_export_snapshot(snapshot)
                 except Exception as exc:
                     recovery = self._handle_save_error(
                         target_dir_str or "<empty path>", exc, pix
@@ -14437,22 +17052,34 @@ if HAS_QT:
                         continue
                     return recovery
 
-        def save_snip(self) -> Optional[Path]:
+        def save_snip(self, *, async_mode: bool = False) -> Optional[Path]:
             """Saves directly to the configured default folder (Ctrl+S or green Save button)."""
-            return self._save_to_default_directory(copy_to_clipboard=False)
+            return self._save_to_default_directory(copy_to_clipboard=False, async_mode=async_mode)
 
-        def quick_save_snip(self) -> Optional[Path]:
+        def quick_save_snip(self, *, async_mode: bool = False) -> Optional[Path]:
             """Saves directly to the configured default folder AND copies to clipboard (Ctrl+Shift+S)."""
-            return self._save_to_default_directory(copy_to_clipboard=True)
+            return self._save_to_default_directory(copy_to_clipboard=True, async_mode=async_mode)
 
         def save_snip_as(
-            self, pre_rendered_pixmap: Optional[QPixmap] = None
+            self,
+            pre_rendered_pixmap: Optional[QPixmap] = None,
+            *,
+            chosen_file_path: Optional[Path | str] = None,
+            selected_filter: Optional[str] = None,
+            conflict_resolution: Optional[str] = None,
+            async_mode: bool = False,
         ) -> Optional[Path]:
             """
             Opens a Save As dialog (Ctrl+Alt+S or fallback from failed save) allowing the
-            user to choose a custom folder, filename, and format (PNG or JPEG).
-            Closes the overlay only after the file is verified written to disk.
+            user to choose a custom folder, filename, and format (PNG, OpenEXR, Dual PNG+EXR, or JPEG).
+            Enforces P0 overwrite safety across ALL derived target paths (`stem.png` and `stem.exr`)
+            and executes encoding on the bounded background export worker.
+            Closes the overlay only after all requested files are verified written to disk.
             """
+            if getattr(self, "_export_in_progress", False):
+                self._rejected_concurrent_saves += 1
+                return None
+
             pix = (
                 pre_rendered_pixmap
                 if pre_rendered_pixmap is not None
@@ -14472,38 +17099,120 @@ if HAS_QT:
             except Exception:
                 default_path = str(Path.home() / fallback_name)
 
-            while True:
-                file_path, selected_filter = QFileDialog.getSaveFileName(
-                    self,
-                    "Save HDR-Corrected Screenshot As",
-                    default_path,
-                    "PNG Image (*.png);;JPEG Image (*.jpg *.jpeg)",
+            if self.is_genuine_hdr_available:
+                dialog_filters = (
+                    "PNG Image (*.png);;"
+                    "OpenEXR HDR Image (*.exr);;"
+                    "Dual HDR EXR + SDR PNG (*.exr *.png);;"
+                    "JPEG Image (*.jpg *.jpeg)"
                 )
+            else:
+                dialog_filters = "PNG Image (*.png);;JPEG Image (*.jpg *.jpeg)"
+
+            programmatic_call = chosen_file_path is not None
+
+            while True:
+                if programmatic_call:
+                    file_path = str(chosen_file_path)
+                    sel_filt = str(selected_filter or "")
+                else:
+                    file_path, sel_filt = QFileDialog.getSaveFileName(
+                        self,
+                        "Save HDR-Corrected Screenshot As",
+                        default_path,
+                        dialog_filters,
+                        options=QFileDialog.Option.DontConfirmOverwrite,
+                    )
                 if not file_path:
                     self.setFocus()
                     return None
 
-                chosen_path = Path(file_path)
+                chosen_path = Path(file_path).expanduser()
+                filt_up = str(sel_filt or "").upper()
+                is_dual_filter = "DUAL" in filt_up
                 if not chosen_path.suffix:
-                    if "JPEG" in str(selected_filter).upper():
+                    if "OPENEXR" in filt_up or (".EXR" in filt_up and not is_dual_filter):
+                        chosen_path = chosen_path.with_suffix(".exr")
+                    elif "JPEG" in filt_up:
                         chosen_path = chosen_path.with_suffix(".jpg")
                     else:
                         chosen_path = chosen_path.with_suffix(".png")
 
+                is_jxr_filter = "JXR" in filt_up or "JPEG XR" in filt_up or chosen_path.suffix.lower() == ".jxr"
+                if not chosen_path.suffix and is_jxr_filter and not is_dual_filter:
+                    chosen_path = chosen_path.with_suffix(".jxr")
+
+                if (chosen_path.suffix.lower() in (".exr", ".jxr") or is_dual_filter) and not self.is_genuine_hdr_available:
+                    self._export_status_messages.append(SDR_ONLY_HDR_DISABLED_REASON)
+                    self.message_boxes.append(
+                        ("warning", f"{APP_NAME} — Genuine HDR Source Required", SDR_ONLY_HDR_DISABLED_REASON)
+                    )
+                    if not programmatic_call:
+                        QMessageBox.warning(
+                            self,
+                            f"{APP_NAME} — Genuine HDR Source Required",
+                            SDR_ONLY_HDR_DISABLED_REASON,
+                        )
+                    self.setFocus()
+                    return None
+
+                if is_dual_filter and is_jxr_filter:
+                    save_as_fmt = "dual_png_jxr"
+                elif is_dual_filter:
+                    save_as_fmt = "dual_png_exr"
+                elif chosen_path.suffix.lower() == ".jxr":
+                    save_as_fmt = "hdr_jxr"
+                elif chosen_path.suffix.lower() == ".exr":
+                    save_as_fmt = "hdr_exr"
+                else:
+                    save_as_fmt = "sdr_png"
+
+                # P0: Inspect ALL target output paths (e.g. both stem.png and stem.exr) BEFORE writing!
+                conflict_report = inspect_export_path_conflicts(chosen_path, save_as_fmt)
+                eff_policy = "fail"
+                eff_approved: Sequence[Path | str] = ()
+                eff_approved_identities: Optional[Dict[str, Tuple[str, int]]] = None
+                if conflict_report.has_conflicts:
+                    decision, approved_list = self._prompt_save_as_overwrite_conflict(
+                        conflict_report, conflict_resolution=conflict_resolution
+                    )
+                    if decision == "cancel":
+                        self.setFocus()
+                        if programmatic_call:
+                            return None
+                        continue
+                    eff_policy = decision
+                    eff_approved = approved_list
+                    if eff_policy == "overwrite_approved":
+                        from hdrstudio.export_pipeline import _normalize_path_key
+                        _approved_keys = {_normalize_path_key(ap) for ap in eff_approved}
+                        eff_approved_identities = {
+                            k: v
+                            for k, v in (conflict_report.existing_file_identities or {}).items()
+                            if _normalize_path_key(k) in _approved_keys
+                        }
+
                 try:
-                    saved_path = save_pixmap_or_image_atomically(pix, chosen_path, allow_overwrite=True)
-                    # Update default directory in memory if user had an invalid directory?
-                    # No: keep configured default save_directory unchanged unless changed in Settings.
+                    snapshot = self.start_export_async(
+                        export_format=save_as_fmt,
+                        save_dir=str(chosen_path.parent),
+                        prefix=chosen_path.stem,
+                        rendered_pixmap=pix,
+                        explicit_base_path=chosen_path,
+                        conflict_policy=eff_policy,
+                        overwrite_approved_paths=eff_approved,
+                        overwrite_approved_identities=eff_approved_identities,
+                        copy_to_clipboard=False,
+                    )
+                    if snapshot is None:
+                        return None
+                    if async_mode:
+                        return None
+                    saved_path = self._wait_and_finalize_export_snapshot(snapshot)
                     DIAG_LOG.milestone(
                         "SAVE_SNIP_AS",
-                        f"Saved screenshot via Save As dialog to '{saved_path}'",
+                        f"Saved screenshot via Save As dialog ({save_as_fmt}) to '{saved_path}'",
                     )
-                    self.capture_completed.emit(
-                        pix,
-                        getattr(self, "capture_workflow_mode", "region"),
-                        str(saved_path),
-                    )
-                    self.close()
                     return saved_path
                 except Exception as exc:
                     DIAG_LOG.error(
@@ -14511,6 +17220,11 @@ if HAS_QT:
                         f"Save As failed for path '{chosen_path}'",
                         exc,
                     )
+                    self.message_boxes.append(
+                        ("warning", f"{APP_NAME} — Save As Failed", str(exc))
+                    )
+                    if programmatic_call:
+                        return None
                     retry_ans = QMessageBox.warning(
                         self,
                         f"{APP_NAME} — Save As Failed",
@@ -14542,22 +17256,39 @@ if HAS_QT:
             self._cancel_fill_event.set()
             self._fill_revision += 1
             self._fill_running = False
-            self._render_debounce.stop()
+            if AeroAnimationDirector._qobject_alive(getattr(self, "_render_debounce", None)):
+                try:
+                    self._render_debounce.stop()
+                except RuntimeError:
+                    pass
             self._pending_tone_request = None
             try:
                 self._fill_signals.done.disconnect(self._on_flood_fill_ready)
             except Exception:
                 pass
+            try:
+                self._render_debounce.timeout.disconnect()
+            except Exception:
+                pass
+            try:
+                self._export_signals.done.disconnect()
+            except Exception:
+                pass
 
-            if hasattr(self, "toolbar") and self.toolbar is not None:
-                self.toolbar.hide()
-                self.toolbar.cleanup_resources()
-            if hasattr(self, "context_toolbar") and self.context_toolbar is not None:
-                self.context_toolbar.hide()
-                self.context_toolbar.cleanup_resources()
-            if hasattr(self, "mode_hud_bar") and self.mode_hud_bar is not None:
-                self.mode_hud_bar.hide()
-                self.mode_hud_bar.cleanup_resources()
+            AeroAnimationDirector.instance().set_interaction_paused(False)
+            for _tb_attr in ("toolbar", "context_toolbar", "mode_hud_bar", "annotate_palette", "hdr_popover"):
+                _tb = getattr(self, _tb_attr, None)
+                if _tb is not None:
+                    try:
+                        _tb.hide()
+                        _tb.cleanup_resources()
+                    except Exception:
+                        pass
+            if hasattr(self, "restore_chrome_btn") and self.restore_chrome_btn is not None:
+                try:
+                    self.restore_chrome_btn.hide()
+                except Exception:
+                    pass
 
             self._badge_frosted_pix = None
             self._badge_cached_rect = None
@@ -14568,6 +17299,18 @@ if HAS_QT:
             self._committed_cache_dirty = True
             self.bg_pixmap = QPixmap()
             self.target_screen = None
+            if getattr(self, "_active_hdr_studio", None) is not None:
+                try:
+                    self._active_hdr_studio.close()
+                except Exception:
+                    pass
+                self._active_hdr_studio = None
+            if getattr(self, "_active_hdr_document", None) is not None:
+                try:
+                    self._active_hdr_document.release()
+                except Exception:
+                    pass
+                self._active_hdr_document = None
             self.annotations.clear()
             self.redo_stack.clear()
             self.current_annotation = None
@@ -14602,6 +17345,21 @@ if HAS_QT:
         def closeEvent(self, event) -> None:
             self.cleanup_resources()
             self.overlay_closed.emit(self)
+            # Break child-widget/closure reference cycles so closed overlays are collected cleanly
+            try:
+                for _w in self.findChildren(QPushButton):
+                    try:
+                        _w.clicked.disconnect()
+                    except Exception:
+                        pass
+                for _w in self.findChildren(QSlider):
+                    try:
+                        _w.valueChanged.disconnect()
+                        _w.sliderReleased.disconnect()
+                    except Exception:
+                        pass
+            except Exception:
+                pass
             super().closeEvent(event)
 
 
@@ -15131,8 +17889,9 @@ def parse_github_release_payload(
     """
     Validates a parsed JSON object from `/repos/shadow728270/HDRScreenshot-FrutigerAqua/releases/latest`
     and returns a structured `UpdateCheckResult`.
-    Supports both `Prismwake.exe` and `HDRSnipFusion.exe` release assets while strictly ignoring
-    draft releases, pre-releases, releases from other repositories, and source archives.
+    Resolves the official single-EXE `Prismwake.exe` release asset (and rejects retired
+    `HDRSnipFusion.exe` aliases) while strictly ignoring draft releases, pre-releases,
+    releases from other repositories, and source archives.
     """
     if not isinstance(payload, dict):
         return UpdateCheckResult(
@@ -16000,7 +18759,13 @@ def _is_process_alive(pid: int) -> bool:
         SYNCHRONIZE = 0x00100000
         WAIT_TIMEOUT = 0x00000102
         try:
-            kernel32 = ctypes.windll.kernel32
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+            kernel32.OpenProcess.restype = ctypes.c_void_p
+            kernel32.WaitForSingleObject.argtypes = [ctypes.c_void_p, wintypes.DWORD]
+            kernel32.WaitForSingleObject.restype = wintypes.DWORD
+            kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+            kernel32.CloseHandle.restype = wintypes.BOOL
             h_proc = kernel32.OpenProcess(SYNCHRONIZE, False, int(pid))
             if not h_proc:
                 return False
@@ -16077,7 +18842,13 @@ def _terminate_Single_pid(pid: int, force: bool = False) -> None:
     if sys.platform == "win32":
         PROCESS_TERMINATE = 0x0001
         try:
-            kernel32 = ctypes.windll.kernel32
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+            kernel32.OpenProcess.restype = ctypes.c_void_p
+            kernel32.TerminateProcess.argtypes = [ctypes.c_void_p, wintypes.UINT]
+            kernel32.TerminateProcess.restype = wintypes.BOOL
+            kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+            kernel32.CloseHandle.restype = wintypes.BOOL
             h_proc = kernel32.OpenProcess(PROCESS_TERMINATE, False, int(pid))
             if h_proc:
                 try:
@@ -16173,7 +18944,13 @@ def _wait_for_process_exit(pid: int, timeout_sec: float = 25.0) -> bool:
     if sys.platform == "win32":
         SYNCHRONIZE = 0x00100000
         WAIT_OBJECT_0 = 0x00000000
-        kernel32 = ctypes.windll.kernel32
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel32.OpenProcess.restype = ctypes.c_void_p
+        kernel32.WaitForSingleObject.argtypes = [ctypes.c_void_p, wintypes.DWORD]
+        kernel32.WaitForSingleObject.restype = wintypes.DWORD
+        kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+        kernel32.CloseHandle.restype = wintypes.BOOL
         h_proc = kernel32.OpenProcess(SYNCHRONIZE, False, int(pid))
         if h_proc:
             try:
@@ -18249,6 +21026,28 @@ if HAS_QT:
             self.white_boost_chk.setMinimumWidth(0)
             self.white_boost_chk.setChecked(config.boost_sdr_whites)
             hdr_vbox.addWidget(self.white_boost_chk)
+
+            hdr_vbox.addWidget(_make_divider(hdr_card))
+
+            self.export_format_combo = QComboBox(hdr_card)
+            self.export_format_combo.setMinimumContentsLength(22)
+            self.export_format_combo.setSizeAdjustPolicy(
+                QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+            )
+            for fmt_code in VALID_EXPORT_FORMATS:
+                self.export_format_combo.addItem(
+                    EXPORT_FORMAT_LABELS.get(fmt_code, fmt_code), fmt_code
+                )
+            idx_ef = self.export_format_combo.findData(
+                normalize_export_format(getattr(config, "default_export_format", "sdr_png"))
+            )
+            if idx_ef >= 0:
+                self.export_format_combo.setCurrentIndex(idx_ef)
+            self.export_format_combo.setToolTip(
+                "Default output format when saving HDR captures (SDR PNG only, HDR OpenEXR .exr only, or Dual .exr + .png). "
+                "SDR-only captures automatically save as SDR PNG."
+            )
+            _add_labeled_row(hdr_vbox, "Default HDR Export:", self.export_format_combo)
             cards_layout.addWidget(hdr_card)
 
             # -----------------------------------------------------------------
@@ -18548,6 +21347,24 @@ if HAS_QT:
             )
             self.history_ocr_chk.setChecked(bool(getattr(config, "history_index_ocr", True)))
             hist_vbox.addWidget(self.history_ocr_chk)
+
+            self.history_retain_hdr_chk = QCheckBox(
+                "Retain linear scRGB HDR float sources (.exr) in History for non-destructive HDR Studio reopening",
+                hist_card,
+            )
+            self.history_retain_hdr_chk.setChecked(bool(getattr(config, "history_retain_hdr_sources", True)))
+            hist_vbox.addWidget(self.history_retain_hdr_chk)
+
+            rec_row = QHBoxLayout()
+            self.history_recovery_status_lbl = QLabel("Pending Export Receipts: 0 pending", hist_card)
+            self.history_recovery_status_lbl.setWordWrap(True)
+            rec_row.addWidget(self.history_recovery_status_lbl, 1)
+            self.btn_retry_pending_exports = AeroGelButton("Retry Pending Exports", variant="sapphire", parent=hist_card)
+            self.btn_retry_pending_exports.setMinimumHeight(28)
+            self.btn_retry_pending_exports.clicked.connect(lambda _c=False: self.retry_pending_exports())
+            rec_row.addWidget(self.btn_retry_pending_exports)
+            hist_vbox.addLayout(rec_row)
+            self._refresh_history_recovery_status()
             cards_layout.addWidget(hist_card)
 
             # -----------------------------------------------------------------
@@ -18866,6 +21683,43 @@ if HAS_QT:
             self.setMinimumSize(min_sz)
             self.setGeometry(target_rect)
             return target_rect
+
+        def _refresh_history_recovery_status(self) -> None:
+            ctrl = getattr(self, "_controller", None)
+            store = getattr(ctrl, "history_store", None) if ctrl is not None else None
+            if store is None or not hasattr(self, "history_recovery_status_lbl"):
+                return
+            pending_cnt = len(getattr(store, "pending_export_receipts", ()))
+            rep = getattr(store, "last_reconciliation_report", None)
+            rec_cnt = int(getattr(rep, "reconciled_count", 0) or 0) if rep is not None else 0
+            if pending_cnt > 0:
+                self.history_recovery_status_lbl.setText(
+                    f"⚠ {pending_cnt} pending export receipt{'s' if pending_cnt != 1 else ''} awaiting History commit"
+                    + (f" ({rec_cnt} recovered)" if rec_cnt > 0 else "")
+                )
+                self.btn_retry_pending_exports.setText(f"Retry Pending Exports ({pending_cnt})")
+            elif rec_cnt > 0:
+                self.history_recovery_status_lbl.setText(
+                    f"✓ Recovered {rec_cnt} pending export receipt{'s' if rec_cnt != 1 else ''}"
+                )
+                self.btn_retry_pending_exports.setText("Retry Pending Exports")
+            else:
+                self.history_recovery_status_lbl.setText("Pending Export Receipts: 0 pending")
+                self.btn_retry_pending_exports.setText("Retry Pending Exports")
+
+        def retry_pending_exports(self) -> Any:
+            ctrl = getattr(self, "_controller", None)
+            store = getattr(ctrl, "history_store", None) if ctrl is not None else None
+            if store is None:
+                return None
+            rep = store.reconcile_pending_exports_detailed(_from_auto_lifecycle=False, force_retry=True)
+            self._refresh_history_recovery_status()
+            if ctrl is not None and getattr(ctrl, "_history_window", None) is not None:
+                try:
+                    ctrl._history_window.refresh_gallery()
+                except Exception:
+                    pass
+            return rep
 
         def focus_section(self, section: Optional[str] = None) -> str:
             """Scroll directly to and focus a specific settings section (e.g. 'storage_privacy')."""
@@ -19467,6 +22321,10 @@ if HAS_QT:
             self.config.allow_sdr_fallback = bool(self.fallback_chk.isChecked())
             self.config.start_with_windows = bool(self.startup_chk.isChecked())
             self.config.boost_sdr_whites = bool(self.white_boost_chk.isChecked())
+            if hasattr(self, "export_format_combo"):
+                self.config.default_export_format = normalize_export_format(
+                    self.export_format_combo.currentData()
+                )
             self.config.auto_check_updates = bool(
                 self.auto_check_updates_chk.isChecked()
             )
@@ -19503,6 +22361,8 @@ if HAS_QT:
                 self.config.history_retention_days = max(0, int(self.history_retention_days_spin.value()))
             if hasattr(self, "history_ocr_chk"):
                 self.config.history_index_ocr = bool(self.history_ocr_chk.isChecked())
+            if hasattr(self, "history_retain_hdr_chk"):
+                self.config.history_retain_hdr_sources = bool(self.history_retain_hdr_chk.isChecked())
             if hasattr(self, "ocr_lang_combo"):
                 self.config.ocr_language = str(self.ocr_lang_combo.currentData() or "eng")
             if hasattr(self, "ocr_quality_mode_combo"):
@@ -19836,6 +22696,7 @@ if HAS_QT:
                 if str(self.config.history_directory or "").strip()
                 else get_default_history_root()
             )
+            self._overlay_export_attempt_contexts: Dict[str, Dict[str, Any]] = {}
             self.history_store = ScreenshotHistoryStore(
                 hist_root,
                 privacy_mode=self.config.history_mode,
@@ -19843,7 +22704,9 @@ if HAS_QT:
                 max_storage_mb=self.config.history_max_storage_mb,
                 max_age_days=self.config.history_retention_days,
                 enable_ocr_indexing=self.config.history_index_ocr,
+                retain_hdr_sources=bool(getattr(self.config, "history_retain_hdr_sources", True)),
             )
+            self.history_store.schedule_startup_reconciliation(async_mode=True)
             self.pin_manager = PinnedScreenshotManager(
                 default_opacity_pct=self.config.pin_default_opacity_pct,
                 default_zoom_pct=self.config.pin_default_zoom_pct,
@@ -19863,6 +22726,68 @@ if HAS_QT:
             self._history_ocr_cancel_tokens: List[Any] = []
             self._workflow_event_log: List[str] = []
             self._message_box_log: List[Tuple[str, str, str]] = []
+            self.monitor_profile_manager = MonitorProfileManager(hist_root / "monitor_profiles.json")
+            self.hdr_preset_store = HdrPresetStore(hist_root / "hdr_studio_presets.json")
+            self._topology_refresh_log: List[Tuple[str, DisplayTopologyChangeReport]] = []
+            self._mock_display_topology: Optional[Sequence[Mapping[str, Any]]] = None
+            self.refresh_monitor_profiles_from_system(reason="startup")
+            self._win32_display_event_filter = None
+            self._win32_display_refresh_timer = None
+            try:
+                def _connect_screen_signals(scr: Any) -> None:
+                    try:
+                        scr.geometryChanged.connect(
+                            lambda _g: self.refresh_monitor_profiles_from_system(reason="qt_screen_geometry_changed")
+                        )
+                        scr.logicalDotsPerInchChanged.connect(
+                            lambda _d: self.refresh_monitor_profiles_from_system(reason="qt_screen_dpi_changed")
+                        )
+                    except Exception:
+                        pass
+
+                def _on_qt_screen_added(scr: Any) -> None:
+                    _connect_screen_signals(scr)
+                    self.refresh_monitor_profiles_from_system(reason="qt_screen_added")
+
+                self.app.screenAdded.connect(_on_qt_screen_added)
+                self.app.screenRemoved.connect(
+                    lambda _scr: self.refresh_monitor_profiles_from_system(reason="qt_screen_removed")
+                )
+                self.app.primaryScreenChanged.connect(
+                    lambda _scr: self.refresh_monitor_profiles_from_system(reason="qt_primary_screen_changed")
+                )
+                for _s in self.app.screens():
+                    _connect_screen_signals(_s)
+
+                if sys.platform == "win32":
+                    from PyQt6.QtCore import QAbstractNativeEventFilter
+                    _WM_SETTINGCHANGE = 0x001A
+                    _WM_DISPLAYCHANGE = 0x007E
+                    _debounce_timer = QTimer(self.app)
+                    _debounce_timer.setSingleShot(True)
+                    _debounce_timer.setInterval(250)
+                    _debounce_timer.timeout.connect(
+                        lambda: self.refresh_monitor_profiles_from_system(reason="win32_display_change")
+                    )
+                    self._win32_display_refresh_timer = _debounce_timer
+
+                    class _Win32DisplayChangeFilter(QAbstractNativeEventFilter):
+                        def nativeEventFilter(self_f, eventType: Any, message: Any) -> Tuple[bool, int]:
+                            try:
+                                if eventType in (b"windows_generic_MSG", b"windows_dispatcher_MSG"):
+                                    msg_ptr = ctypes.cast(int(message), ctypes.POINTER(wintypes.MSG))
+                                    msg_id = int(msg_ptr.contents.message)
+                                    if msg_id in (_WM_DISPLAYCHANGE, _WM_SETTINGCHANGE):
+                                        if not _debounce_timer.isActive():
+                                            _debounce_timer.start()
+                            except Exception:
+                                pass
+                            return False, 0
+
+                    self._win32_display_event_filter = _Win32DisplayChangeFilter()
+                    self.app.installNativeEventFilter(self._win32_display_event_filter)
+            except Exception:
+                pass
             self.validate_ocr_subsystem_at_startup()
 
             # Simplified, focused Tray Menu: ONE main Capture entry (mode selection happens inside
@@ -20452,15 +23377,39 @@ if HAS_QT:
                     labels.append(txt_lbl)
             return labels
 
+        def refresh_monitor_profiles_from_system(
+            self,
+            *,
+            reason: str = "manual",
+            detected_displays: Optional[Sequence[Mapping[str, Any]]] = None,
+        ) -> DisplayTopologyChangeReport:
+            """
+            Refreshes the shared `MonitorProfileManager` from live OS/Qt display topology
+            (or `detected_displays` / `self._mock_display_topology`) without touching any
+            already-captured `HdrCaptureDocument`'s immutable `monitor_profile_snapshot`.
+            """
+            eff_displays = enumerate_system_display_topology(
+                qt_app=getattr(self, "app", None),
+                mock_displays=detected_displays if detected_displays is not None else self._mock_display_topology,
+            )
+            rep = self.monitor_profile_manager.refresh_display_topology(eff_displays, reason=reason)
+            self._topology_refresh_log.append((str(reason), rep))
+            return rep
+
         def _wire_overlay_signals(self, overlay: Any) -> None:
             """Connect all controller slots (`overlay_closed`, `pin_requested`, `ocr_requested`, `capture_completed`, `delayed_capture_requested`) once."""
             if overlay is None or getattr(overlay, "_controller_signals_wired", False):
                 return
             overlay._controller_signals_wired = True
+            overlay.monitor_profile_manager = self.monitor_profile_manager
+            overlay.hdr_preset_store = self.hdr_preset_store
             overlay.overlay_closed.connect(self._on_overlay_closed)
             overlay.pin_requested.connect(self._on_overlay_pin_requested)
             overlay.ocr_requested.connect(self._on_overlay_ocr_requested)
             overlay.capture_completed.connect(self._on_overlay_capture_completed)
+            overlay._durable_export_persistence_handler = self._persist_overlay_export_to_history
+            if hasattr(overlay, "export_completed"):
+                overlay.export_completed.connect(self._on_overlay_export_completed)
             if hasattr(overlay, "delayed_capture_requested"):
                 overlay.delayed_capture_requested.connect(self.trigger_delayed_capture)
             if hasattr(overlay, "monitor_picker_requested"):
@@ -20523,6 +23472,7 @@ if HAS_QT:
                     use_dwm_bounds=bool(getattr(self.config, "window_capture_use_dwm_bounds", True)),
                 )
 
+                self.refresh_monitor_profiles_from_system(reason="pre_capture")
                 captured_frame = capture_screen_dxgi_hdr(
                     self.config, target_monitor_device_name=target_monitor_device_name
                 )
@@ -20765,18 +23715,280 @@ if HAS_QT:
             except Exception:
                 pass
 
+        def _extract_overlay_hdr_history_kwargs(
+            self,
+            export_res: Optional[Any] = None,
+            *,
+            overlay: Optional[Any] = None,
+            studio: Optional[Any] = None,
+        ) -> Dict[str, Any]:
+            ov = overlay if overlay is not None else self.overlay
+            eff_res = export_res if export_res is not None else (getattr(ov, "_last_export_result", None) if ov is not None else None)
+            if ov is None:
+                if eff_res is None:
+                    return {}
+                return {
+                    "hdr_doc": None,
+                    "export_result": eff_res,
+                    "tone_map_params": getattr(eff_res, "frozen_tone_map_params", None),
+                    "annotations": getattr(eff_res, "frozen_annotations_snapshot", None),
+                    "annotation_white_nits": float(getattr(eff_res, "frozen_annotation_white_nits", 203.0) or 203.0),
+                    "hdr_capture_uid": str(getattr(eff_res, "capture_id", "") or ""),
+                }
+            hdr_uid = str(getattr(ov, "_hdr_capture_uid", "") or "")
+            if not hdr_uid:
+                hdr_uid = str(getattr(eff_res, "capture_id", "") or "") or generate_hdr_capture_id()
+                ov._hdr_capture_uid = hdr_uid
+            hdr_doc = getattr(ov, "_active_hdr_document", None)
+            if (
+                (hdr_doc is None or not getattr(hdr_doc, "can_export_genuine_hdr", False))
+                and getattr(ov, "is_genuine_hdr_available", False)
+                and not getattr(ov.frame, "released", False)
+            ):
+                try:
+                    hdr_doc = ov.extract_cropped_hdr_document(require_hdr=False)
+                except Exception:
+                    hdr_doc = None
+
+            ov_closed = bool(getattr(ov, "_closed", False) or getattr(ov, "_resources_released", False))
+            active_studio = studio if studio is not None else getattr(ov, "_active_hdr_studio", None)
+            if active_studio is not None and not getattr(active_studio, "_cancelled_by_user", False):
+                if active_studio.is_disposed:
+                    tm_p = getattr(active_studio, "_active_params_at_close", None) or active_studio.active_parameters
+                    anns = (
+                        getattr(active_studio, "_annotations_at_close", None)
+                        if getattr(active_studio, "_annotations_at_close", None) is not None
+                        else HdrCaptureDocument.serialize_annotations_snapshot(active_studio.document.annotations_snapshot)
+                    )
+                    ann_nits = float(
+                        getattr(active_studio, "_ann_white_nits_at_close", None)
+                        or active_studio.document.annotation_reference_white_nits
+                    )
+                else:
+                    tm_p = active_studio.active_parameters
+                    doc_tm = active_studio.document.tone_map_params
+                    frozen_tm = getattr(eff_res, "frozen_tone_map_params", None) if eff_res is not None else None
+                    if frozen_tm is not None and tm_p == frozen_tm and doc_tm != frozen_tm:
+                        tm_p = doc_tm
+                    anns = HdrCaptureDocument.serialize_annotations_snapshot(active_studio.document.annotations_snapshot)
+                    ann_nits = float(active_studio.document.annotation_reference_white_nits)
+                if not ov_closed and getattr(ov, "annotations", None):
+                    ov_anns = HdrCaptureDocument.serialize_annotations_snapshot(ov.annotations)
+                    frozen_anns = getattr(eff_res, "frozen_annotations_snapshot", None) if eff_res is not None else None
+                    if ov_anns != anns and (frozen_anns is None or anns == frozen_anns):
+                        anns = ov_anns
+            elif not ov_closed:
+                tm_p = ov.effective_tone_map_params() if hasattr(ov, "effective_tone_map_params") else None
+                anns = HdrCaptureDocument.serialize_annotations_snapshot(getattr(ov, "annotations", []) or [])
+                ann_nits = float(getattr(ov, "studio_annotation_white_nits", None) or (tm_p.sdr_white_nits if tm_p else 203.0))
+            else:
+                tm_p = getattr(eff_res, "frozen_tone_map_params", None) if eff_res is not None else (ov.effective_tone_map_params() if hasattr(ov, "effective_tone_map_params") else None)
+                anns = getattr(eff_res, "frozen_annotations_snapshot", None) if eff_res is not None else []
+                ann_nits = float(
+                    (getattr(eff_res, "frozen_annotation_white_nits", None) if eff_res is not None else None)
+                    or getattr(ov, "studio_annotation_white_nits", None)
+                    or (tm_p.sdr_white_nits if tm_p else 203.0)
+                )
+
+            return {
+                "hdr_doc": hdr_doc,
+                "export_result": eff_res,
+                "tone_map_params": tm_p,
+                "annotations": anns,
+                "annotation_white_nits": ann_nits,
+                "hdr_capture_uid": hdr_uid,
+            }
+
+        def _persist_overlay_export_to_history(
+            self,
+            export_res: Any,
+            *,
+            overlay: Optional[Any] = None,
+            studio: Optional[Any] = None,
+            receipt_key: str = "",
+            retry_callback: Optional[Callable[[Any], None]] = None,
+        ) -> Optional[Any]:
+            if export_res is None or not getattr(export_res, "ok", False) or getattr(export_res, "cancelled", False):
+                return None
+            eff_ov = overlay if overlay is not None else self.overlay
+            hdr_kwargs = self._extract_overlay_hdr_history_kwargs(
+                export_res=export_res,
+                overlay=eff_ov,
+                studio=studio,
+            )
+            hdr_kwargs["export_result"] = export_res
+            hdr_uid = str(hdr_kwargs.get("hdr_capture_uid", "") or "")
+            if hdr_uid and hdr_uid in getattr(self.history_store, "_deleted_hdr_capture_uids", set()):
+                if receipt_key:
+                    self.history_store.clear_pending_export_receipt(receipt_key)
+                return None
+            wf_mode = getattr(eff_ov, "capture_workflow_mode", "region") if eff_ov is not None else "region"
+            rkey = receipt_key or (
+                f"{hdr_uid}:{getattr(export_res, 'shared_basename', '')}:"
+                f"{'|'.join(str(p) for p in getattr(export_res, 'saved_paths', ()))}"
+            )
+            ctx_map = getattr(self, "_overlay_export_attempt_contexts", None)
+            if ctx_map is None:
+                ctx_map = {}
+                self._overlay_export_attempt_contexts = ctx_map
+            if rkey not in ctx_map:
+                existing_cid = self.history_store.find_capture_id_by_hdr_uid(hdr_uid) if hdr_uid else None
+                base_rev = self.history_store.get_project_revision(existing_cid) if existing_cid else 0
+                state_rev = max(base_rev + 1, self.history_store.allocate_revision_token())
+                ctx_map[rkey] = {
+                    "base_rev": base_rev,
+                    "state_rev": state_rev,
+                    "tone_map_params": hdr_kwargs.get("tone_map_params"),
+                    "annotations": list(hdr_kwargs.get("annotations") or []) if hdr_kwargs.get("annotations") is not None else None,
+                    "annotation_white_nits": hdr_kwargs.get("annotation_white_nits"),
+                }
+            attempt_ctx = ctx_map[rkey]
+            hdr_kwargs["tone_map_params"] = attempt_ctx["tone_map_params"]
+            hdr_kwargs["annotations"] = attempt_ctx["annotations"]
+            hdr_kwargs["annotation_white_nits"] = attempt_ctx["annotation_white_nits"]
+            def _retry_overlay_studio_export() -> bool:
+                if studio is not None:
+                    for cand_snap in (
+                        getattr(studio, "_active_export_snapshot", None),
+                        getattr(studio, "_last_export_snapshot", None),
+                    ):
+                        if cand_snap is not None and getattr(cand_snap, "result", None) is export_res:
+                            return bool(cand_snap.run_durable_callbacks_once())
+                if retry_callback is not None:
+                    try:
+                        retry_callback(export_res)
+                        return True
+                    except Exception:
+                        return False
+                try:
+                    self._persist_overlay_export_to_history(
+                        export_res,
+                        overlay=eff_ov,
+                        studio=studio,
+                        receipt_key=rkey,
+                    )
+                    return True
+                except Exception:
+                    return False
+
+            def _mark_export_history_failed(err_str: str) -> None:
+                export_res.history_persisted = False
+                export_res.history_retry_pending = True
+                export_res.history_persistence_error = err_str
+                export_res.lifecycle_state = ExportLifecycleState.HISTORY_PENDING_RETRY
+                if eff_ov is not None:
+                    for ov_snap in (
+                        getattr(eff_ov, "_active_export_snapshot", None),
+                        getattr(eff_ov, "_last_export_snapshot", None),
+                    ):
+                        if ov_snap is not None and getattr(ov_snap, "result", None) is export_res:
+                            ov_snap.durable_callbacks_executed = False
+                            ov_snap._transition_state(ExportLifecycleState.HISTORY_PENDING_RETRY)
+                    names = ", ".join(p.name for p in getattr(export_res, "saved_paths", ()))
+                    warn_status = f"Saved: {names} (Warning: Files saved, but History couldn't be updated)"
+                    eff_ov.last_export_status_text = warn_status
+                    if hasattr(eff_ov, "_export_status_messages"):
+                        eff_ov._export_status_messages.append(warn_status)
+
+            try:
+                self.history_store.begin_pending_export_receipt(
+                    rkey,
+                    capture_id="",
+                    hdr_capture_uid=hdr_uid,
+                    workflow_origin="overlay_studio",
+                    export_result=export_res,
+                    live_tone_map_params=attempt_ctx["tone_map_params"],
+                    live_annotations_snapshot=attempt_ctx["annotations"],
+                    live_annotation_white_nits=attempt_ctx["annotation_white_nits"],
+                    capture_mode=wf_mode,
+                    base_project_revision=int(attempt_ctx["base_rev"]),
+                    state_revision=int(attempt_ctx["state_rev"]),
+                )
+            except Exception as journal_exc:
+                j_err_text = f"{type(journal_exc).__name__}: {journal_exc}"
+                _mark_export_history_failed(j_err_text)
+                with self.history_store._lock:
+                    tr_rec = self.history_store._transient_unpersisted_receipts.get(rkey)
+                    if tr_rec is not None:
+                        tr_rec.retry_callable = _retry_overlay_studio_export
+                raise
+
+            try:
+                entry = self.history_store.record_capture(
+                    image_source=None,
+                    capture_mode=wf_mode,
+                    external_save_path=getattr(export_res, "primary_path", None),
+                    was_saved_or_copied=True,
+                    ocr_indexer=None,
+                    base_project_revision=int(attempt_ctx["base_rev"]),
+                    state_revision=int(attempt_ctx["state_rev"]),
+                    **hdr_kwargs,
+                )
+                self.history_store.clear_pending_export_receipt(rkey)
+                export_res.history_persisted = True
+                export_res.history_retry_pending = False
+                export_res.history_persistence_error = ""
+                export_res.lifecycle_state = ExportLifecycleState.COMPLETED
+                if studio is not None:
+                    for cand_snap in (
+                        getattr(studio, "_active_export_snapshot", None),
+                        getattr(studio, "_last_export_snapshot", None),
+                    ):
+                        if cand_snap is not None and getattr(cand_snap, "result", None) is export_res:
+                            cand_snap.durable_callbacks_executed = True
+                            cand_snap.last_durable_callback_error = None
+                            cand_snap._transition_state(ExportLifecycleState.COMPLETED)
+                return entry
+            except Exception as exc:
+                err_text = f"{type(exc).__name__}: {exc}"
+                _mark_export_history_failed(err_text)
+                try:
+                    self.history_store.record_failed_export_receipt(
+                        rkey,
+                        capture_id="",
+                        hdr_capture_uid=hdr_uid,
+                        workflow_origin="overlay_studio",
+                        export_result=export_res,
+                        live_tone_map_params=attempt_ctx["tone_map_params"],
+                        live_annotations_snapshot=attempt_ctx["annotations"],
+                        live_annotation_white_nits=attempt_ctx["annotation_white_nits"],
+                        capture_mode=wf_mode,
+                        error_text=err_text,
+                        retry_callable=_retry_overlay_studio_export,
+                        base_project_revision=int(attempt_ctx["base_rev"]),
+                        state_revision=int(attempt_ctx["state_rev"]),
+                    )
+                except Exception as rec_exc:
+                    combined_err = f"{err_text}; {type(rec_exc).__name__}: {rec_exc}"
+                    _mark_export_history_failed(combined_err)
+                    with self.history_store._lock:
+                        tr_rec = self.history_store._transient_unpersisted_receipts.get(rkey)
+                        if tr_rec is not None:
+                            tr_rec.retry_callable = _retry_overlay_studio_export
+                    raise
+                raise
+
+        def _on_overlay_export_completed(self, export_res: Any) -> None:
+            if export_res is None or not getattr(export_res, "ok", False) or getattr(export_res, "cancelled", False):
+                return
+            if getattr(export_res, "history_persisted", False) or getattr(export_res, "history_attempts", 0) > 0:
+                return
+            self._persist_overlay_export_to_history(export_res)
+
         def _on_overlay_capture_completed(self, pixmap: QPixmap, capture_mode: str, saved_path_str: str) -> None:
             """
             Record completed capture in local SQLite history immediately WITHOUT blocking the GUI thread,
             then enqueue background OCR indexing if `history_index_ocr` is enabled.
             """
             ext_path = Path(saved_path_str) if saved_path_str else None
+            hdr_kwargs = self._extract_overlay_hdr_history_kwargs()
             entry = self.history_store.record_capture(
                 pixmap,
                 capture_mode=capture_mode,
                 external_save_path=ext_path,
                 was_saved_or_copied=True,
                 ocr_indexer=None,
+                **hdr_kwargs,
             )
             if (
                 entry is not None
@@ -20869,6 +24081,8 @@ if HAS_QT:
                         safe_mode=bool(getattr(self.config, "is_safe_mode_active", False)),
                         disable_continuous_animations=bool(getattr(self.config, "disable_continuous_animations", False)),
                     )
+                if hasattr(self._history_window, "reconcile_pending_exports_on_open"):
+                    self._history_window.reconcile_pending_exports_on_open()
                 self._history_window.refresh_gallery()
                 self._history_window.raise_()
                 self._history_window.activateWindow()
@@ -20886,6 +24100,8 @@ if HAS_QT:
                 glass_transparency=float(getattr(self.config, "glass_transparency", 0.90)),
                 safe_mode=bool(getattr(self.config, "is_safe_mode_active", False)),
                 disable_continuous_animations=bool(getattr(self.config, "disable_continuous_animations", False)),
+                preset_store=getattr(self, "hdr_preset_store", None),
+                monitor_manager=getattr(self, "monitor_profile_manager", None),
             )
             dlg.reopenInEditorRequested.connect(self._reopen_image_in_editor)
             if hasattr(dlg, "pinEntryRequested"):
@@ -20912,6 +24128,7 @@ if HAS_QT:
             self.history_store.max_storage_mb = max(25, int(self.config.history_max_storage_mb))
             self.history_store.max_age_days = max(0, int(self.config.history_retention_days))
             self.history_store.enable_ocr_indexing = bool(self.config.history_index_ocr)
+            self.history_store.retain_hdr_sources = bool(getattr(self.config, "history_retain_hdr_sources", True))
             self.pin_manager.default_always_on_top = bool(self.config.pin_always_on_top)
             self.pin_manager.default_show_border = bool(self.config.pin_show_border)
             self.pin_manager.exclude_pins_from_capture = bool(self.config.pin_exclude_from_capture)
@@ -21037,6 +24254,18 @@ if HAS_QT:
                     pass
             if hasattr(self, "_update_periodic_timer"):
                 self._update_periodic_timer.stop()
+            if getattr(self, "_win32_display_refresh_timer", None) is not None:
+                try:
+                    self._win32_display_refresh_timer.stop()
+                except Exception:
+                    pass
+                self._win32_display_refresh_timer = None
+            if getattr(self, "_win32_display_event_filter", None) is not None:
+                try:
+                    self.app.removeNativeEventFilter(self._win32_display_event_filter)
+                except Exception:
+                    pass
+                self._win32_display_event_filter = None
             DIAG_LOG.milestone("APP_SHUTDOWN", "Shutting down Prismwake cleanly")
             self.hotkey_listener.stop()
             if self.overlay is not None:
@@ -21046,8 +24275,17 @@ if HAS_QT:
                 if ov is not None and not getattr(ov, "_resources_released", True):
                     ov.cleanup_resources()
             AeroAnimationDirector.instance().stop_all()
-            # Wait briefly for any cancelled ToneRenderJob or active capture to finish
-            # so background worker threads never emit signals during Python teardown
+            # Cancel or wait briefly for any active background export or ToneRenderJob
+            # so background worker threads never emit signals or leave temp files during teardown
+            with _EXPORT_WORKER_LOCK:
+                active_snaps = list(_ACTIVE_EXPORT_SNAPSHOTS)
+            for snap in active_snaps:
+                snap.cancel_event.set()
+            try:
+                if _EXPORT_QTHREAD_POOL is not None:
+                    _EXPORT_QTHREAD_POOL.waitForDone(1500)
+            except Exception:
+                pass
             try:
                 QThreadPool.globalInstance().waitForDone(500)
             except Exception:
@@ -21126,6 +24364,7 @@ else:
             self.pin_requested = _HeadlessQtSig()
             self.ocr_requested = _HeadlessQtSig()
             self.capture_completed = _HeadlessQtSig()
+            self.export_completed = _HeadlessQtSig()
             self.delayed_capture_requested = _HeadlessQtSig()
 
             self.capture_workflow_mode: str = normalize_capture_mode(
@@ -21163,6 +24402,23 @@ else:
             self._mouse_grabbed: bool = False
             self._keyboard_grabbed: bool = False
             self.message_boxes: List[Tuple[str, str, str]] = []
+            self.current_white_scale: float = float(getattr(frame, "detected_white_scale", 2.5) or 2.5)
+            self._active_hdr_document: Optional[HdrCaptureDocument] = None
+            self._last_export_result: Optional[DualExportResult] = None
+            self._export_status_messages: List[str] = []
+            self._export_in_progress: bool = False
+            self._active_export_snapshot: Optional[ExportJobSnapshot] = None
+            self._last_export_snapshot: Optional[ExportJobSnapshot] = None
+            self._active_export_pixmap: Optional[Any] = None
+            self._rejected_concurrent_saves: int = 0
+            self._save_as_conflict_callback: Optional[
+                Callable[[ExportPathConflictReport], Tuple[str, Sequence[Path | str]]]
+            ] = None
+            self.export_format: str = (
+                normalize_export_format(getattr(config, "default_export_format", "sdr_png"))
+                if self.is_genuine_hdr_available
+                else "sdr_png"
+            )
             _LIVE_OVERLAY_INSTANCES.add(self)
 
         def width(self) -> int:
@@ -21381,7 +24637,48 @@ else:
             self.current_annotation = None
             return ann
 
+        def effective_tone_map_params(self) -> ToneMapParameters:
+            st_p = getattr(self, "studio_tone_map_params", None)
+            if st_p is not None:
+                return st_p.with_white_scale(float(self.current_white_scale))
+            return ToneMapParameters(
+                white_scale=float(self.current_white_scale),
+                mode=str(self.config.tone_map_mode),
+                knee_start=float(self.config.knee_start),
+                max_headroom=float(self.config.max_headroom),
+                auto_hdr_gamma22_fix=bool(self.config.auto_hdr_gamma22_fix),
+                boost_sdr_whites=bool(self.config.boost_sdr_whites),
+            ).clamped()
+
+        def set_white_level_nits(self, nits: float) -> None:
+            """Adjusts the overlay's SDR paper-white level while preserving any applied Studio recipe."""
+            self.current_white_scale = max(float(nits) / 80.0, 0.5)
+            if getattr(self, "studio_tone_map_params", None) is not None:
+                self.studio_tone_map_params = self.studio_tone_map_params.with_white_scale(
+                    self.current_white_scale
+                )
+            self._tone_map_dirty = True
+
+        def _ensure_full_resolution_export(self) -> None:
+            if getattr(self.frame, "raw_scrgb_float", None) is None:
+                return
+            eff_p = self.effective_tone_map_params()
+            if (
+                getattr(self.frame, "is_preview", False)
+                or getattr(self, "_tone_map_dirty", False)
+                or getattr(self, "_last_applied_tone_map_params", None) != eff_p
+            ):
+                rgb = tone_map_scrgb_to_srgb(
+                    self.frame.raw_scrgb_float,
+                    params=eff_p,
+                )
+                self.frame.srgb_image = rgb
+                self.frame.is_preview = False
+                self._last_applied_tone_map_params = eff_p
+                self._tone_map_dirty = False
+
         def render_final_cropped_pixmap(self) -> Image.Image:
+            self._ensure_full_resolution_export()
             arr = self.frame.srgb_image
             ih, iw = arr.shape[:2]
             full_sub = np.ascontiguousarray(arr[:, :, :3].copy())
@@ -21430,6 +24727,15 @@ else:
             self.capture_completed.emit(pix, wf_mode, "")
             return True
 
+        def copy_snip(self) -> Optional[Image.Image]:
+            if self._closed:
+                return None
+            pix = self.render_final_cropped_pixmap()
+            copy_pixmap_to_clipboard_safely(pix)
+            self.capture_completed.emit(pix, getattr(self, "capture_workflow_mode", "region"), "")
+            self.close()
+            return pix
+
         def ocr_snip(self) -> bool:
             if self._closed:
                 return False
@@ -21458,12 +24764,565 @@ else:
             self.ocr_requested.emit(pix)
             return True
 
+        @property
+        def is_genuine_hdr_available(self) -> bool:
+            raw_hdr = getattr(self.frame, "raw_scrgb_float", None)
+            return bool(
+                getattr(self.frame, "is_hdr_surface", False)
+                and isinstance(raw_hdr, np.ndarray)
+                and raw_hdr.dtype.kind == "f"
+                and raw_hdr.size > 0
+            )
+
+        def set_export_format(
+            self, fmt: str, *, show_warning_on_sdr: bool = True
+        ) -> Tuple[bool, str]:
+            norm = normalize_export_format(fmt)
+            if norm in ("hdr_jxr", "dual_png_jxr") and not is_jxr_codec_available():
+                msg = JXR_UNAVAILABLE_ACTIONABLE_MESSAGE
+                self._export_status_messages.append(msg)
+                self.export_format = "dual_png_exr" if self.is_genuine_hdr_available else "sdr_png"
+                return False, msg
+            if norm in HDR_CAPABLE_EXPORT_FORMATS and not self.is_genuine_hdr_available:
+                msg = SDR_ONLY_HDR_DISABLED_REASON
+                self._export_status_messages.append(msg)
+                self.export_format = "sdr_png"
+                if show_warning_on_sdr:
+                    self.message_boxes.append(
+                        (
+                            "information",
+                            f"{APP_NAME} — HDR Export Unavailable on SDR Capture",
+                            msg,
+                        )
+                    )
+                return False, msg
+            self.export_format = norm
+            return True, EXPORT_FORMAT_LABELS.get(norm, "SDR PNG (.png)")
+
+        def cycle_export_format(self) -> str:
+            if not self.is_genuine_hdr_available:
+                self.set_export_format("hdr_exr", show_warning_on_sdr=True)
+                return self.export_format
+            order = [
+                f
+                for f in VALID_EXPORT_FORMATS
+                if f not in ("hdr_jxr", "dual_png_jxr") or is_jxr_codec_available()
+            ]
+            idx = order.index(self.export_format) if self.export_format in order else 0
+            nxt = order[(idx + 1) % len(order)]
+            self.set_export_format(nxt, show_warning_on_sdr=False)
+            return self.export_format
+
+        def _compute_current_crop_rect_px(self) -> Tuple[int, int, int, int]:
+            raw_hdr = getattr(self.frame, "raw_scrgb_float", None)
+            if isinstance(raw_hdr, np.ndarray) and raw_hdr.ndim == 3:
+                ih, iw = int(raw_hdr.shape[0]), int(raw_hdr.shape[1])
+            else:
+                ih, iw = self.frame.srgb_image.shape[:2]
+            if self.has_selection and self.selection_rect.normalized().width() > 2:
+                r = self.selection_rect.normalized()
+                return compute_exact_crop_bounds(
+                    (r.left(), r.top(), r.width(), r.height()),
+                    overlay_width=self.width(),
+                    overlay_height=self.height(),
+                    image_width=iw,
+                    image_height=ih,
+                    rotation_degrees=int(getattr(self.frame, "rotation", 1)),
+                )
+            return (0, 0, iw, ih)
+
+        def _collect_crop_redaction_boxes(
+            self, crop_rect_px: Tuple[int, int, int, int]
+        ) -> List[Tuple[int, int, int, int, str, Optional[np.ndarray]]]:
+            cx, cy, cw, ch = crop_rect_px
+            out: List[Tuple[int, int, int, int, str, Optional[np.ndarray]]] = []
+            for item in self.annotations:
+                if item.effective_tool_kind()[0] == "redact":
+                    box_res = _compute_item_crop_bbox_and_mask(
+                        item, cw, ch, cx, cy, 1.0, 1.0
+                    )
+                    if box_res is not None:
+                        ix0, iy0, ix1, iy1, mask_arr = box_res
+                        out.append(
+                            (ix0, iy0, ix1, iy1, item.color or DEFAULT_REDACT_COLOR, mask_arr)
+                        )
+            return out
+
+        def extract_cropped_hdr_document(
+            self, *, require_hdr: bool = False
+        ) -> HdrCaptureDocument:
+            crop_px = self._compute_current_crop_rect_px()
+            tm_params = self.effective_tone_map_params()
+            mon_snap = None
+            mon_mgr = getattr(self, "monitor_profile_manager", None)
+            if mon_mgr is not None:
+                try:
+                    mon_snap = mon_mgr.resolve_profile_for_capture(self.frame).to_snapshot_dict()
+                except Exception:
+                    mon_snap = None
+            doc = HdrCaptureDocument.from_captured_frame(
+                self.frame,
+                crop_rect_px=crop_px,
+                tone_map_params=tm_params,
+                annotations=self.annotations,
+                annotation_reference_white_nits=getattr(self, "studio_annotation_white_nits", None),
+                monitor_profile_snapshot=mon_snap,
+                qt_dpr=float(getattr(self.frame, "monitor_dpi_scale", 1.0) or 1.0),
+                rotation_degrees=int(getattr(self.frame, "rotation", 1)),
+                require_hdr=require_hdr,
+            )
+            uid = getattr(self, "_hdr_capture_uid", "") or doc.capture_id
+            self._hdr_capture_uid = uid
+            doc.capture_id = uid
+            return doc
+
+        def open_hdr_studio(self) -> HdrStudioWindow:
+            crop_px = self._compute_current_crop_rect_px()
+            curr_ann_snap = HdrCaptureDocument.serialize_annotations_snapshot(self.annotations)
+            if curr_ann_snap != getattr(self, "_last_committed_ann_snapshot", None):
+                for _it in self.annotations:
+                    if hasattr(_it, "invalidate_render_cache"):
+                        _it.invalidate_render_cache()
+                self._committed_cache_dirty = True
+            existing = getattr(self, "_active_hdr_studio", None)
+            if (
+                existing is not None
+                and existing.document.crop_metadata.crop_x == crop_px[0]
+                and existing.document.crop_metadata.crop_y == crop_px[1]
+                and existing.document.crop_metadata.crop_width == crop_px[2]
+                and existing.document.crop_metadata.crop_height == crop_px[3]
+            ):
+                existing.reopen_studio(
+                    committed_params=self.effective_tone_map_params(),
+                    annotations_snapshot=curr_ann_snap,
+                    annotation_white_nits=getattr(self, "studio_annotation_white_nits", None),
+                )
+                return existing
+            if existing is not None:
+                try:
+                    existing.close()
+                except Exception:
+                    pass
+                self._active_hdr_studio = None
+
+            doc = self.extract_cropped_hdr_document(require_hdr=False)
+            if self._active_hdr_document is not None and self._active_hdr_document is not doc:
+                self._active_hdr_document.release()
+            self._active_hdr_document = doc
+
+            def _on_apply(applied_params: ToneMapParameters, _sdr_u8: np.ndarray) -> None:
+                self.studio_tone_map_params = applied_params.clamped()
+                self.current_white_scale = float(self.studio_tone_map_params.white_scale)
+                self.studio_annotation_white_nits = float(doc.annotation_reference_white_nits)
+                self._tone_map_dirty = True
+                self._ensure_full_resolution_export()
+
+            studio = HdrStudioWindow(
+                doc,
+                preset_store=getattr(self, "hdr_preset_store", None),
+                monitor_manager=getattr(self, "monitor_profile_manager", None),
+                save_dir=self.config.save_directory or str(Path.cwd()),
+                screenshot_prefix=getattr(self.config, "screenshot_prefix", DEFAULT_SCREENSHOT_PREFIX),
+                on_apply_to_overlay=_on_apply,
+                parent=self,
+            )
+            recorded_studio_keys: set = set()
+            studio_cb_lock = threading.Lock()
+            overlay_gui_ident = threading.get_ident()
+
+            def _on_studio_exported_durable(res: DualExportResult) -> None:
+                if res is None or not getattr(res, "ok", False) or getattr(res, "cancelled", False):
+                    return
+                key = (
+                    f"{getattr(res, 'capture_id', '')}:{getattr(res, 'shared_basename', '')}:"
+                    f"{'|'.join(str(p) for p in getattr(res, 'saved_paths', ()))}"
+                )
+                with studio_cb_lock:
+                    if key in recorded_studio_keys:
+                        res.history_persisted = True
+                        res.history_retry_pending = False
+                        res.history_persistence_error = ""
+                        return
+                    self._last_export_result = res
+                    durable_handler = getattr(self, "_durable_export_persistence_handler", None)
+                    if durable_handler is not None:
+                        durable_handler(
+                            res,
+                            overlay=self,
+                            studio=studio,
+                            receipt_key=key,
+                            retry_callback=_on_studio_exported_durable,
+                        )
+                    elif threading.get_ident() == overlay_gui_ident and not getattr(self, "_closed", False):
+                        self.export_completed.emit(res)
+                    recorded_studio_keys.add(key)
+                    res.history_persisted = True
+                    res.history_retry_pending = False
+                    res.history_persistence_error = ""
+
+            def _on_studio_export_gui_signal(res: DualExportResult) -> None:
+                if res is None or not getattr(res, "ok", False) or getattr(res, "cancelled", False):
+                    return
+                if getattr(res, "history_attempts", 0) == 0:
+                    _on_studio_exported_durable(res)
+                if threading.get_ident() == overlay_gui_ident and not getattr(self, "_closed", False):
+                    self.export_completed.emit(res)
+
+            studio.register_durable_export_callback(_on_studio_exported_durable)
+            studio.export_completed.connect(_on_studio_export_gui_signal)
+            if getattr(studio, "_has_qt_gui", False):
+                studio.show()
+                studio.raise_()
+                studio.activateWindow()
+            self._active_hdr_studio = studio
+            return studio
+
+        def create_export_job_snapshot(
+            self,
+            *,
+            export_format: str,
+            save_dir: str,
+            prefix: str,
+            rendered_pixmap: Optional[Any] = None,
+            explicit_base_path: Optional[Path] = None,
+            conflict_policy: str = "fail",
+            overwrite_approved_paths: Sequence[Path | str] = (),
+            overwrite_approved_identities: Optional[Mapping[str, Tuple[str, int]]] = None,
+            copy_to_clipboard: bool = False,
+        ) -> ExportJobSnapshot:
+            norm_fmt = normalize_export_format(export_format)
+            pix = rendered_pixmap if rendered_pixmap is not None else self.render_final_cropped_pixmap()
+            self._active_export_pixmap = pix
+            sdr_arr: Optional[np.ndarray] = None
+            if norm_fmt in ("sdr_png", "dual_png_exr", "dual_png_jxr"):
+                sdr_arr = extract_thread_safe_sdr_rgb_array(pix)
+
+            hdr_doc: Optional[HdrCaptureDocument] = None
+            redact_boxes: List[Tuple[int, int, int, int, str, Optional[np.ndarray]]] = []
+            if norm_fmt in HDR_CAPABLE_EXPORT_FORMATS:
+                crop_px = self._compute_current_crop_rect_px()
+                redact_boxes = self._collect_crop_redaction_boxes(crop_px)
+                hdr_doc = self.extract_cropped_hdr_document(require_hdr=True)
+                self._active_hdr_document = None
+
+            frozen_tm = self.effective_tone_map_params().clamped()
+            frozen_anns = HdrCaptureDocument.serialize_annotations_snapshot(self.annotations)
+            frozen_nits = float(
+                getattr(self, "studio_annotation_white_nits", None) or frozen_tm.sdr_white_nits
+            )
+            return ExportJobSnapshot(
+                job_id=_next_export_job_id(),
+                export_format=norm_fmt,
+                save_dir=str(save_dir),
+                prefix=str(prefix or DEFAULT_SCREENSHOT_PREFIX),
+                sdr_rgb_array=sdr_arr,
+                hdr_doc=hdr_doc,
+                exr_pixel_type=str(getattr(self.config, "exr_pixel_type", "HALF")),
+                exr_compression=str(getattr(self.config, "exr_compression", "zip")),
+                redaction_boxes_crop=redact_boxes,
+                explicit_base_path=Path(explicit_base_path) if explicit_base_path is not None else None,
+                conflict_policy=conflict_policy,
+                overwrite_approved_paths=tuple(Path(p) for p in overwrite_approved_paths),
+                overwrite_approved_identities=(
+                    dict(overwrite_approved_identities)
+                    if overwrite_approved_identities is not None
+                    else None
+                ),
+                copy_to_clipboard=bool(copy_to_clipboard),
+                workflow_mode=str(getattr(self, "capture_workflow_mode", "region")),
+                frozen_tone_map_params=frozen_tm,
+                frozen_annotations_snapshot=frozen_anns,
+                frozen_annotation_white_nits=frozen_nits,
+            )
+
+        def start_export_async(
+            self,
+            *,
+            export_format: Optional[str] = None,
+            save_dir: Optional[str] = None,
+            prefix: Optional[str] = None,
+            rendered_pixmap: Optional[Any] = None,
+            explicit_base_path: Optional[Path] = None,
+            conflict_policy: str = "fail",
+            overwrite_approved_paths: Sequence[Path | str] = (),
+            overwrite_approved_identities: Optional[Mapping[str, Tuple[str, int]]] = None,
+            copy_to_clipboard: bool = False,
+        ) -> Optional[ExportJobSnapshot]:
+            if self._closed:
+                return None
+            if self._export_in_progress:
+                self._rejected_concurrent_saves += 1
+                return None
+
+            eff_fmt = normalize_export_format(export_format or getattr(self, "export_format", "sdr_png"))
+            if eff_fmt in HDR_CAPABLE_EXPORT_FORMATS and not self.is_genuine_hdr_available:
+                self.set_export_format("sdr_png", show_warning_on_sdr=True)
+                return None
+
+            eff_dir = str(save_dir if save_dir is not None else (self.config.save_directory or "")).strip()
+            eff_pref = str(
+                prefix
+                if prefix is not None
+                else getattr(self.config, "screenshot_prefix", DEFAULT_SCREENSHOT_PREFIX)
+            )
+            snapshot = self.create_export_job_snapshot(
+                export_format=eff_fmt,
+                save_dir=eff_dir,
+                prefix=eff_pref,
+                rendered_pixmap=rendered_pixmap,
+                explicit_base_path=explicit_base_path,
+                conflict_policy=conflict_policy,
+                overwrite_approved_paths=overwrite_approved_paths,
+                overwrite_approved_identities=overwrite_approved_identities,
+                copy_to_clipboard=copy_to_clipboard,
+            )
+            self._export_in_progress = True
+            self._active_export_snapshot = snapshot
+            with _EXPORT_WORKER_LOCK:
+                _ACTIVE_EXPORT_SNAPSHOTS.add(snapshot)
+
+            worker_thread = threading.Thread(
+                target=snapshot.execute_on_worker,
+                name=f"PrismwakeHdrExport-{snapshot.job_id}",
+                daemon=True,
+            )
+            with _EXPORT_WORKER_LOCK:
+                _HEADLESS_EXPORT_THREADS.append(worker_thread)
+                if len(_HEADLESS_EXPORT_THREADS) > 32:
+                    _HEADLESS_EXPORT_THREADS[:] = [t for t in _HEADLESS_EXPORT_THREADS if t.is_alive()]
+            worker_thread.start()
+            return snapshot
+
+        def cancel_active_export(self, *, wait_ms: int = 1500) -> bool:
+            snap = getattr(self, "_active_export_snapshot", None)
+            if snap is None:
+                return False
+            if snap.files_committed or (snap.result is not None and snap.result.ok):
+                snap.late_cancel_after_commit = True
+                if snap.result is not None:
+                    snap.result.late_cancel_ignored = True
+                return False
+            snap.cancel_event.set()
+            if snap.worker_proceed_event is not None:
+                snap.worker_proceed_event.set()
+            if wait_ms > 0:
+                snap.done_event.wait(timeout=max(0.01, float(wait_ms) / 1000.0))
+            if snap.files_committed or (snap.result is not None and snap.result.ok):
+                snap.late_cancel_after_commit = True
+                if snap.result is not None:
+                    snap.result.late_cancel_ignored = True
+                return False
+            return True
+
+        def _finalize_export_snapshot(
+            self,
+            snapshot: ExportJobSnapshot,
+            *,
+            close_on_success: bool = True,
+        ) -> Optional[Path]:
+            if snapshot.finalized_on_gui:
+                return snapshot.result.primary_path if (snapshot.result and snapshot.result.ok) else None
+            snapshot.finalized_on_gui = True
+            self._export_in_progress = False
+            if self._active_export_snapshot is snapshot:
+                self._active_export_snapshot = None
+            with _EXPORT_WORKER_LOCK:
+                _ACTIVE_EXPORT_SNAPSHOTS.discard(snapshot)
+
+            self._last_export_snapshot = snapshot
+            res = snapshot.result
+            self._last_export_result = res
+            pix = self._active_export_pixmap
+            self._active_export_pixmap = None
+            snapshot.release_snapshot()
+
+            if snapshot.error is not None:
+                self.message_boxes.append(
+                    ("warning", f"{APP_NAME} — Screenshot Save Failed", str(snapshot.error))
+                )
+                return None
+            if res is None or not res.ok or res.partial_failure or res.primary_path is None:
+                self.message_boxes.append(
+                    ("warning", f"{APP_NAME} — Screenshot Save Failed", res.error_message if res else "Export failed")
+                )
+                return None
+
+            out_path = res.primary_path
+            if not self._closed:
+                if pix is not None:
+                    self.capture_completed.emit(pix, snapshot.workflow_mode, str(out_path))
+                self.export_completed.emit(res)
+                if close_on_success:
+                    self.close()
+            return out_path
+
+        def _prompt_save_as_overwrite_conflict(
+            self,
+            report: ExportPathConflictReport,
+            *,
+            conflict_resolution: Optional[str] = None,
+        ) -> Tuple[str, Sequence[Path | str]]:
+            msg_text = format_save_as_conflict_message(report)
+            title = f"{APP_NAME} — Confirm File Overwrite"
+            self.message_boxes.append(("question", title, msg_text))
+            self._export_status_messages.append(msg_text)
+
+            if conflict_resolution is not None:
+                norm_res = str(conflict_resolution).strip().lower()
+                if norm_res in ("overwrite", "overwrite_approved", "replace"):
+                    return ("overwrite_approved", report.existing_paths)
+                if norm_res in ("auto_rename", "rename", "keep_both", "keep_existing"):
+                    return ("auto_rename", ())
+                return ("cancel", ())
+
+            if self._save_as_conflict_callback is not None:
+                return self._save_as_conflict_callback(report)
+
+            return ("cancel", ())
+
+        def save_snip(
+            self, *, copy_to_clipboard: bool = False, async_mode: bool = False
+        ) -> Optional[Path]:
+            if self._closed or self._export_in_progress:
+                if self._export_in_progress:
+                    self._rejected_concurrent_saves += 1
+                return None
+            pix = self.render_final_cropped_pixmap()
+            eff_fmt = normalize_export_format(getattr(self, "export_format", "sdr_png"))
+            if eff_fmt in HDR_CAPABLE_EXPORT_FORMATS and not self.is_genuine_hdr_available:
+                self.set_export_format("sdr_png", show_warning_on_sdr=True)
+                return None
+
+            target_dir_str = str(self.config.save_directory or "").strip()
+            pref = getattr(self.config, "screenshot_prefix", DEFAULT_SCREENSHOT_PREFIX)
+            snapshot = self.start_export_async(
+                export_format=eff_fmt,
+                save_dir=target_dir_str,
+                prefix=pref,
+                rendered_pixmap=pix,
+                copy_to_clipboard=copy_to_clipboard,
+            )
+            if snapshot is None:
+                return None
+            if async_mode:
+                return None
+            snapshot.done_event.wait()
+            return self._finalize_export_snapshot(snapshot, close_on_success=True)
+
+        def quick_save_snip(self, *, async_mode: bool = False) -> Optional[Path]:
+            return self.save_snip(copy_to_clipboard=True, async_mode=async_mode)
+
+        def save_snip_as(
+            self,
+            pre_rendered_pixmap: Optional[Any] = None,
+            *,
+            chosen_file_path: Optional[Path | str] = None,
+            selected_filter: Optional[str] = None,
+            conflict_resolution: Optional[str] = None,
+            async_mode: bool = False,
+        ) -> Optional[Path]:
+            if self._closed or self._export_in_progress:
+                if self._export_in_progress:
+                    self._rejected_concurrent_saves += 1
+                return None
+            if chosen_file_path is None:
+                return None
+
+            pix = (
+                pre_rendered_pixmap
+                if pre_rendered_pixmap is not None
+                else self.render_final_cropped_pixmap()
+            )
+            chosen_path = Path(chosen_file_path).expanduser()
+            filt_up = str(selected_filter or "").upper()
+            is_dual_filter = "DUAL" in filt_up
+            if not chosen_path.suffix:
+                if "OPENEXR" in filt_up or (".EXR" in filt_up and not is_dual_filter):
+                    chosen_path = chosen_path.with_suffix(".exr")
+                elif "JPEG" in filt_up:
+                    chosen_path = chosen_path.with_suffix(".jpg")
+                else:
+                    chosen_path = chosen_path.with_suffix(".png")
+
+            is_jxr_filter = "JXR" in filt_up or "JPEG XR" in filt_up or chosen_path.suffix.lower() == ".jxr"
+            if not chosen_path.suffix and is_jxr_filter and not is_dual_filter:
+                chosen_path = chosen_path.with_suffix(".jxr")
+
+            if (chosen_path.suffix.lower() in (".exr", ".jxr") or is_dual_filter) and not self.is_genuine_hdr_available:
+                self._export_status_messages.append(SDR_ONLY_HDR_DISABLED_REASON)
+                self.message_boxes.append(
+                    ("warning", f"{APP_NAME} — Genuine HDR Source Required", SDR_ONLY_HDR_DISABLED_REASON)
+                )
+                return None
+
+            if is_dual_filter and is_jxr_filter:
+                save_as_fmt = "dual_png_jxr"
+            elif is_dual_filter:
+                save_as_fmt = "dual_png_exr"
+            elif chosen_path.suffix.lower() == ".jxr":
+                save_as_fmt = "hdr_jxr"
+            elif chosen_path.suffix.lower() == ".exr":
+                save_as_fmt = "hdr_exr"
+            else:
+                save_as_fmt = "sdr_png"
+
+            conflict_report = inspect_export_path_conflicts(chosen_path, save_as_fmt)
+            eff_policy = "fail"
+            eff_approved: Sequence[Path | str] = ()
+            eff_approved_identities: Optional[Dict[str, Tuple[str, int]]] = None
+            if conflict_report.has_conflicts:
+                decision, approved_list = self._prompt_save_as_overwrite_conflict(
+                    conflict_report, conflict_resolution=conflict_resolution
+                )
+                if decision == "cancel":
+                    return None
+                eff_policy = decision
+                eff_approved = approved_list
+                if eff_policy == "overwrite_approved":
+                    from hdrstudio.export_pipeline import _normalize_path_key
+                    _approved_keys = {_normalize_path_key(ap) for ap in eff_approved}
+                    eff_approved_identities = {
+                        k: v
+                        for k, v in (conflict_report.existing_file_identities or {}).items()
+                        if _normalize_path_key(k) in _approved_keys
+                    }
+
+            snapshot = self.start_export_async(
+                export_format=save_as_fmt,
+                save_dir=str(chosen_path.parent),
+                prefix=chosen_path.stem,
+                rendered_pixmap=pix,
+                explicit_base_path=chosen_path,
+                conflict_policy=eff_policy,
+                overwrite_approved_paths=eff_approved,
+                overwrite_approved_identities=eff_approved_identities,
+                copy_to_clipboard=False,
+            )
+            if snapshot is None:
+                return None
+            if async_mode:
+                return None
+            snapshot.done_event.wait()
+            return self._finalize_export_snapshot(snapshot, close_on_success=True)
+
         def cleanup_resources(self) -> int:
             if self._resources_released:
                 return 0
             self._closed = True
             self._visible = False
             self._resources_released = True
+            if getattr(self, "_active_hdr_studio", None) is not None:
+                try:
+                    self._active_hdr_studio.close()
+                except Exception:
+                    pass
+                self._active_hdr_studio = None
+            if getattr(self, "_active_hdr_document", None) is not None:
+                try:
+                    self._active_hdr_document.release()
+                except Exception:
+                    pass
+                self._active_hdr_document = None
             self.annotations.clear()
             self.redo_stack.clear()
             return self.frame.release_buffers()
@@ -21507,6 +25366,7 @@ else:
                     else get_default_history_root()
                 )
             )
+            self._overlay_export_attempt_contexts: Dict[str, Dict[str, Any]] = {}
             self.history_store = ScreenshotHistoryStore(
                 hist_root,
                 privacy_mode=self.config.history_mode,
@@ -21514,7 +25374,9 @@ else:
                 max_storage_mb=self.config.history_max_storage_mb,
                 max_age_days=self.config.history_retention_days,
                 enable_ocr_indexing=self.config.history_index_ocr,
+                retain_hdr_sources=bool(getattr(self.config, "history_retain_hdr_sources", True)),
             )
+            self.history_store.schedule_startup_reconciliation(async_mode=True)
             self.pin_manager = PinnedScreenshotManager(
                 default_opacity_pct=self.config.pin_default_opacity_pct,
                 default_zoom_pct=self.config.pin_default_zoom_pct,
@@ -21523,7 +25385,26 @@ else:
                 exclude_pins_from_capture=self.config.pin_exclude_from_capture,
                 reopen_in_editor_callback=self._reopen_image_in_editor,
             )
+            self.monitor_profile_manager = MonitorProfileManager(hist_root / "monitor_profiles.json")
+            self.hdr_preset_store = HdrPresetStore(hist_root / "hdr_studio_presets.json")
+            self._topology_refresh_log: List[Tuple[str, DisplayTopologyChangeReport]] = []
+            self._mock_display_topology: Optional[Sequence[Mapping[str, Any]]] = None
+            self.refresh_monitor_profiles_from_system(reason="startup")
             self.validate_ocr_subsystem_at_startup()
+
+        def refresh_monitor_profiles_from_system(
+            self,
+            *,
+            reason: str = "manual",
+            detected_displays: Optional[Sequence[Mapping[str, Any]]] = None,
+        ) -> DisplayTopologyChangeReport:
+            eff_displays = enumerate_system_display_topology(
+                qt_app=None,
+                mock_displays=detected_displays if detected_displays is not None else self._mock_display_topology,
+            )
+            rep = self.monitor_profile_manager.refresh_display_topology(eff_displays, reason=reason)
+            self._topology_refresh_log.append((str(reason), rep))
+            return rep
 
         def validate_ocr_subsystem_at_startup(self) -> Tuple[bool, str]:
             if OCR_IMPORT_ERROR:
@@ -21555,10 +25436,15 @@ else:
             if overlay is None or getattr(overlay, "_controller_signals_wired", False):
                 return
             overlay._controller_signals_wired = True
+            overlay.monitor_profile_manager = self.monitor_profile_manager
+            overlay.hdr_preset_store = self.hdr_preset_store
             overlay.overlay_closed.connect(self._on_overlay_closed)
             overlay.pin_requested.connect(self._on_overlay_pin_requested)
             overlay.ocr_requested.connect(self._on_overlay_ocr_requested)
             overlay.capture_completed.connect(self._on_overlay_capture_completed)
+            overlay._durable_export_persistence_handler = self._persist_overlay_export_to_history
+            if hasattr(overlay, "export_completed"):
+                overlay.export_completed.connect(self._on_overlay_export_completed)
             if hasattr(overlay, "delayed_capture_requested"):
                 overlay.delayed_capture_requested.connect(self.trigger_delayed_capture)
 
@@ -21622,6 +25508,7 @@ else:
                     mock_windows=eff_candidates,
                     use_dwm_bounds=bool(getattr(self.config, "window_capture_use_dwm_bounds", True)),
                 )
+                self.refresh_monitor_profiles_from_system(reason="pre_capture")
                 frame = self._build_captured_frame()
                 self.overlay = SnipOverlayWindow(
                     frame,
@@ -21740,14 +25627,276 @@ else:
             except Exception:
                 pass
 
+        def _extract_overlay_hdr_history_kwargs(
+            self,
+            export_res: Optional[Any] = None,
+            *,
+            overlay: Optional[Any] = None,
+            studio: Optional[Any] = None,
+        ) -> Dict[str, Any]:
+            ov = overlay if overlay is not None else self.overlay
+            eff_res = export_res if export_res is not None else (getattr(ov, "_last_export_result", None) if ov is not None else None)
+            if ov is None:
+                if eff_res is None:
+                    return {}
+                return {
+                    "hdr_doc": None,
+                    "export_result": eff_res,
+                    "tone_map_params": getattr(eff_res, "frozen_tone_map_params", None),
+                    "annotations": getattr(eff_res, "frozen_annotations_snapshot", None),
+                    "annotation_white_nits": float(getattr(eff_res, "frozen_annotation_white_nits", 203.0) or 203.0),
+                    "hdr_capture_uid": str(getattr(eff_res, "capture_id", "") or ""),
+                }
+            hdr_uid = str(getattr(ov, "_hdr_capture_uid", "") or "")
+            if not hdr_uid:
+                hdr_uid = str(getattr(eff_res, "capture_id", "") or "") or generate_hdr_capture_id()
+                ov._hdr_capture_uid = hdr_uid
+            hdr_doc = getattr(ov, "_active_hdr_document", None)
+            if (
+                (hdr_doc is None or not getattr(hdr_doc, "can_export_genuine_hdr", False))
+                and getattr(ov, "is_genuine_hdr_available", False)
+                and not getattr(ov.frame, "released", False)
+            ):
+                try:
+                    hdr_doc = ov.extract_cropped_hdr_document(require_hdr=False)
+                except Exception:
+                    hdr_doc = None
+
+            ov_closed = bool(getattr(ov, "_closed", False) or getattr(ov, "_resources_released", False))
+            active_studio = studio if studio is not None else getattr(ov, "_active_hdr_studio", None)
+            if active_studio is not None and not getattr(active_studio, "_cancelled_by_user", False):
+                if active_studio.is_disposed:
+                    tm_p = getattr(active_studio, "_active_params_at_close", None) or active_studio.active_parameters
+                    anns = (
+                        getattr(active_studio, "_annotations_at_close", None)
+                        if getattr(active_studio, "_annotations_at_close", None) is not None
+                        else HdrCaptureDocument.serialize_annotations_snapshot(active_studio.document.annotations_snapshot)
+                    )
+                    ann_nits = float(
+                        getattr(active_studio, "_ann_white_nits_at_close", None)
+                        or active_studio.document.annotation_reference_white_nits
+                    )
+                else:
+                    tm_p = active_studio.active_parameters
+                    doc_tm = active_studio.document.tone_map_params
+                    frozen_tm = getattr(eff_res, "frozen_tone_map_params", None) if eff_res is not None else None
+                    if frozen_tm is not None and tm_p == frozen_tm and doc_tm != frozen_tm:
+                        tm_p = doc_tm
+                    anns = HdrCaptureDocument.serialize_annotations_snapshot(active_studio.document.annotations_snapshot)
+                    ann_nits = float(active_studio.document.annotation_reference_white_nits)
+                if not ov_closed and getattr(ov, "annotations", None):
+                    ov_anns = HdrCaptureDocument.serialize_annotations_snapshot(ov.annotations)
+                    frozen_anns = getattr(eff_res, "frozen_annotations_snapshot", None) if eff_res is not None else None
+                    if ov_anns != anns and (frozen_anns is None or anns == frozen_anns):
+                        anns = ov_anns
+            elif not ov_closed:
+                tm_p = ov.effective_tone_map_params() if hasattr(ov, "effective_tone_map_params") else None
+                anns = HdrCaptureDocument.serialize_annotations_snapshot(getattr(ov, "annotations", []) or [])
+                ann_nits = float(getattr(ov, "studio_annotation_white_nits", None) or (tm_p.sdr_white_nits if tm_p else 203.0))
+            else:
+                tm_p = getattr(eff_res, "frozen_tone_map_params", None) if eff_res is not None else (ov.effective_tone_map_params() if hasattr(ov, "effective_tone_map_params") else None)
+                anns = getattr(eff_res, "frozen_annotations_snapshot", None) if eff_res is not None else []
+                ann_nits = float(
+                    (getattr(eff_res, "frozen_annotation_white_nits", None) if eff_res is not None else None)
+                    or getattr(ov, "studio_annotation_white_nits", None)
+                    or (tm_p.sdr_white_nits if tm_p else 203.0)
+                )
+
+            return {
+                "hdr_doc": hdr_doc,
+                "export_result": eff_res,
+                "tone_map_params": tm_p,
+                "annotations": anns,
+                "annotation_white_nits": ann_nits,
+                "hdr_capture_uid": hdr_uid,
+            }
+
+        def _persist_overlay_export_to_history(
+            self,
+            export_res: Any,
+            *,
+            overlay: Optional[Any] = None,
+            studio: Optional[Any] = None,
+            receipt_key: str = "",
+            retry_callback: Optional[Callable[[Any], None]] = None,
+        ) -> Optional[Any]:
+            if export_res is None or not getattr(export_res, "ok", False) or getattr(export_res, "cancelled", False):
+                return None
+            eff_ov = overlay if overlay is not None else self.overlay
+            hdr_kwargs = self._extract_overlay_hdr_history_kwargs(
+                export_res=export_res,
+                overlay=eff_ov,
+                studio=studio,
+            )
+            hdr_kwargs["export_result"] = export_res
+            hdr_uid = str(hdr_kwargs.get("hdr_capture_uid", "") or "")
+            if hdr_uid and hdr_uid in getattr(self.history_store, "_deleted_hdr_capture_uids", set()):
+                if receipt_key:
+                    self.history_store.clear_pending_export_receipt(receipt_key)
+                return None
+            wf_mode = getattr(eff_ov, "capture_workflow_mode", "region") if eff_ov is not None else "region"
+            rkey = receipt_key or (
+                f"{hdr_uid}:{getattr(export_res, 'shared_basename', '')}:"
+                f"{'|'.join(str(p) for p in getattr(export_res, 'saved_paths', ()))}"
+            )
+            ctx_map = getattr(self, "_overlay_export_attempt_contexts", None)
+            if ctx_map is None:
+                ctx_map = {}
+                self._overlay_export_attempt_contexts = ctx_map
+            if rkey not in ctx_map:
+                existing_cid = self.history_store.find_capture_id_by_hdr_uid(hdr_uid) if hdr_uid else None
+                base_rev = self.history_store.get_project_revision(existing_cid) if existing_cid else 0
+                state_rev = max(base_rev + 1, self.history_store.allocate_revision_token())
+                ctx_map[rkey] = {
+                    "base_rev": base_rev,
+                    "state_rev": state_rev,
+                    "tone_map_params": hdr_kwargs.get("tone_map_params"),
+                    "annotations": list(hdr_kwargs.get("annotations") or []) if hdr_kwargs.get("annotations") is not None else None,
+                    "annotation_white_nits": hdr_kwargs.get("annotation_white_nits"),
+                }
+            attempt_ctx = ctx_map[rkey]
+            hdr_kwargs["tone_map_params"] = attempt_ctx["tone_map_params"]
+            hdr_kwargs["annotations"] = attempt_ctx["annotations"]
+            hdr_kwargs["annotation_white_nits"] = attempt_ctx["annotation_white_nits"]
+            def _retry_overlay_studio_export() -> bool:
+                if studio is not None:
+                    for cand_snap in (
+                        getattr(studio, "_active_export_snapshot", None),
+                        getattr(studio, "_last_export_snapshot", None),
+                    ):
+                        if cand_snap is not None and getattr(cand_snap, "result", None) is export_res:
+                            return bool(cand_snap.run_durable_callbacks_once())
+                if retry_callback is not None:
+                    try:
+                        retry_callback(export_res)
+                        return True
+                    except Exception:
+                        return False
+                try:
+                    self._persist_overlay_export_to_history(
+                        export_res,
+                        overlay=eff_ov,
+                        studio=studio,
+                        receipt_key=rkey,
+                    )
+                    return True
+                except Exception:
+                    return False
+
+            def _mark_export_history_failed(err_str: str) -> None:
+                export_res.history_persisted = False
+                export_res.history_retry_pending = True
+                export_res.history_persistence_error = err_str
+                export_res.lifecycle_state = ExportLifecycleState.HISTORY_PENDING_RETRY
+                if eff_ov is not None:
+                    for ov_snap in (
+                        getattr(eff_ov, "_active_export_snapshot", None),
+                        getattr(eff_ov, "_last_export_snapshot", None),
+                    ):
+                        if ov_snap is not None and getattr(ov_snap, "result", None) is export_res:
+                            ov_snap.durable_callbacks_executed = False
+                            ov_snap._transition_state(ExportLifecycleState.HISTORY_PENDING_RETRY)
+                    names = ", ".join(p.name for p in getattr(export_res, "saved_paths", ()))
+                    warn_status = f"Saved: {names} (Warning: Files saved, but History couldn't be updated)"
+                    eff_ov.last_export_status_text = warn_status
+                    if hasattr(eff_ov, "_export_status_messages"):
+                        eff_ov._export_status_messages.append(warn_status)
+
+            try:
+                self.history_store.begin_pending_export_receipt(
+                    rkey,
+                    capture_id="",
+                    hdr_capture_uid=hdr_uid,
+                    workflow_origin="overlay_studio",
+                    export_result=export_res,
+                    live_tone_map_params=attempt_ctx["tone_map_params"],
+                    live_annotations_snapshot=attempt_ctx["annotations"],
+                    live_annotation_white_nits=attempt_ctx["annotation_white_nits"],
+                    capture_mode=wf_mode,
+                    base_project_revision=int(attempt_ctx["base_rev"]),
+                    state_revision=int(attempt_ctx["state_rev"]),
+                )
+            except Exception as journal_exc:
+                j_err_text = f"{type(journal_exc).__name__}: {journal_exc}"
+                _mark_export_history_failed(j_err_text)
+                with self.history_store._lock:
+                    tr_rec = self.history_store._transient_unpersisted_receipts.get(rkey)
+                    if tr_rec is not None:
+                        tr_rec.retry_callable = _retry_overlay_studio_export
+                raise
+
+            try:
+                entry = self.history_store.record_capture(
+                    image_source=None,
+                    capture_mode=wf_mode,
+                    external_save_path=getattr(export_res, "primary_path", None),
+                    was_saved_or_copied=True,
+                    ocr_indexer=None,
+                    base_project_revision=int(attempt_ctx["base_rev"]),
+                    state_revision=int(attempt_ctx["state_rev"]),
+                    **hdr_kwargs,
+                )
+                self.history_store.clear_pending_export_receipt(rkey)
+                export_res.history_persisted = True
+                export_res.history_retry_pending = False
+                export_res.history_persistence_error = ""
+                export_res.lifecycle_state = ExportLifecycleState.COMPLETED
+                if studio is not None:
+                    for cand_snap in (
+                        getattr(studio, "_active_export_snapshot", None),
+                        getattr(studio, "_last_export_snapshot", None),
+                    ):
+                        if cand_snap is not None and getattr(cand_snap, "result", None) is export_res:
+                            cand_snap.durable_callbacks_executed = True
+                            cand_snap.last_durable_callback_error = None
+                            cand_snap._transition_state(ExportLifecycleState.COMPLETED)
+                return entry
+            except Exception as exc:
+                err_text = f"{type(exc).__name__}: {exc}"
+                _mark_export_history_failed(err_text)
+                try:
+                    self.history_store.record_failed_export_receipt(
+                        rkey,
+                        capture_id="",
+                        hdr_capture_uid=hdr_uid,
+                        workflow_origin="overlay_studio",
+                        export_result=export_res,
+                        live_tone_map_params=attempt_ctx["tone_map_params"],
+                        live_annotations_snapshot=attempt_ctx["annotations"],
+                        live_annotation_white_nits=attempt_ctx["annotation_white_nits"],
+                        capture_mode=wf_mode,
+                        error_text=err_text,
+                        retry_callable=_retry_overlay_studio_export,
+                        base_project_revision=int(attempt_ctx["base_rev"]),
+                        state_revision=int(attempt_ctx["state_rev"]),
+                    )
+                except Exception as rec_exc:
+                    combined_err = f"{err_text}; {type(rec_exc).__name__}: {rec_exc}"
+                    _mark_export_history_failed(combined_err)
+                    with self.history_store._lock:
+                        tr_rec = self.history_store._transient_unpersisted_receipts.get(rkey)
+                        if tr_rec is not None:
+                            tr_rec.retry_callable = _retry_overlay_studio_export
+                    raise
+                raise
+
+        def _on_overlay_export_completed(self, export_res: Any) -> None:
+            if export_res is None or not getattr(export_res, "ok", False) or getattr(export_res, "cancelled", False):
+                return
+            if getattr(export_res, "history_persisted", False) or getattr(export_res, "history_attempts", 0) > 0:
+                return
+            self._persist_overlay_export_to_history(export_res)
+
         def _on_overlay_capture_completed(self, pixmap: Any, capture_mode: str, saved_path_str: str) -> None:
             ext_path = Path(saved_path_str) if saved_path_str else None
+            hdr_kwargs = self._extract_overlay_hdr_history_kwargs()
             entry = self.history_store.record_capture(
                 pixmap,
                 capture_mode=capture_mode,
                 external_save_path=ext_path,
                 was_saved_or_copied=True,
                 ocr_indexer=None,
+                **hdr_kwargs,
             )
             if (
                 entry is not None
@@ -21817,6 +25966,8 @@ else:
                         safe_mode=bool(getattr(self.config, "is_safe_mode_active", False)),
                         disable_continuous_animations=bool(getattr(self.config, "disable_continuous_animations", False)),
                     )
+                if hasattr(self._history_window, "reconcile_pending_exports_on_open"):
+                    self._history_window.reconcile_pending_exports_on_open()
                 self._history_window.refresh_gallery()
                 return self._history_window
             dlg = _HistoryWindow(
@@ -21832,6 +25983,8 @@ else:
                 glass_transparency=float(getattr(self.config, "glass_transparency", 0.90)),
                 safe_mode=bool(getattr(self.config, "is_safe_mode_active", False)),
                 disable_continuous_animations=bool(getattr(self.config, "disable_continuous_animations", False)),
+                preset_store=getattr(self, "hdr_preset_store", None),
+                monitor_manager=getattr(self, "monitor_profile_manager", None),
             )
             dlg.reopenInEditorRequested.connect(self._reopen_image_in_editor)
             if hasattr(dlg, "pinEntryRequested"):
@@ -21862,6 +26015,7 @@ else:
                     "is_visible": True,
                     "isVisible": lambda s: s.is_visible,
                     "focus_section": lambda s, sec: setattr(s, "focused_section", str(sec or "general")) or s.focused_section,
+                    "retry_pending_exports": lambda s: self.history_store.reconcile_pending_exports_detailed(_from_auto_lifecycle=False, force_retry=True),
                     "close": lambda s: setattr(s, "is_visible", False),
                 },
             )()
@@ -21884,6 +26038,14 @@ else:
                 except Exception:
                     pass
                 self._active_ocr_dialog = None
+            with _EXPORT_WORKER_LOCK:
+                active_snaps = list(_ACTIVE_EXPORT_SNAPSHOTS)
+                active_threads = list(_HEADLESS_EXPORT_THREADS)
+            for snap in active_snaps:
+                snap.cancel_event.set()
+            for th in active_threads:
+                if th.is_alive():
+                    th.join(timeout=1.5)
             if self.overlay is not None:
                 self.overlay.cleanup_resources()
                 self.overlay = None
@@ -21915,6 +26077,8 @@ def write_compiled_version_file(target_file: Path) -> None:
         "legacy_app": LEGACY_APP_NAME,
         "tagline": APP_TAGLINE,
         "version": APP_VERSION,
+        "release_stage": APP_RELEASE_STAGE,
+        "display_version": APP_DISPLAY_VERSION,
         "tag": f"v{APP_VERSION}",
         "packaged": is_packaged_exe(),
         "executable": str(get_current_executable_path()),
@@ -21947,7 +26111,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 write_compiled_version_file(Path(env_ver_file))
             except Exception:
                 return 2
-        print(f"{APP_NAME} v{APP_VERSION} (formerly {LEGACY_APP_NAME})")
+        print(f"{APP_NAME} v{APP_DISPLAY_VERSION} (v{APP_VERSION}, formerly {LEGACY_APP_NAME})")
         return 0
 
     # 2b. Offline OCR bundle verification (`--verify-ocr-bundle` / `--write-ocr-verify-file <path>`)

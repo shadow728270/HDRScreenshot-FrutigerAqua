@@ -79,19 +79,44 @@ PRISMWAKE_SVG_CONTENT: str = """<svg xmlns="http://www.w3.org/2000/svg" viewBox=
 """
 
 
-def build_version_info_text(version_str: str = "0.2.0") -> str:
+def _resolve_default_version() -> str:
+    """Read APP_VERSION from Prismwake.py when present, defaulting to '0.3.0'."""
+    import re as _re
+    for cand in (
+        Path(__file__).resolve().parent / "Prismwake.py",
+        Path(__file__).resolve().parent.parent / "Prismwake.py",
+    ):
+        if cand.is_file():
+            try:
+                head = cand.read_text(encoding="utf-8", errors="ignore")[:8192]
+                m = _re.search(r'^APP_VERSION\s*(?::\s*str)?\s*=\s*["\']([^"\']+)["\']', head, _re.MULTILINE)
+                if m:
+                    return m.group(1).strip()
+            except Exception:
+                pass
+    return "0.3.0"
+
+
+DEFAULT_ICON_VERSION: str = _resolve_default_version()
+
+
+def build_version_info_text(version_str: str = DEFAULT_ICON_VERSION) -> str:
     """
     Generates a PyInstaller-compatible Windows VSVersionInfo specification file
-    declaring Prismwake v0.2.0.0 metadata for File Explorer, Task Manager, and Properties.
+    declaring Prismwake v0.3.0.0 metadata for File Explorer, Task Manager, and Properties.
     """
-    parts = [int(p) for p in version_str.strip().lstrip("vV").split(".")[:3]]
+    raw_clean = (version_str or DEFAULT_ICON_VERSION).strip().lstrip("vV")
+    num_token = raw_clean.split()[0].split("-")[0]
+    parts = [int(p) for p in num_token.split(".")[:3] if p.isdigit()]
     while len(parts) < 3:
         parts.append(0)
     maj, min_v, pat = parts[0], parts[1], parts[2]
     ver_quad = f"{maj}.{min_v}.{pat}.0"
+    ver_num = f"{maj}.{min_v}.{pat}"
+    hdr_label = f"{ver_num} RC" if ver_num == "0.3.0" else ver_num
     return f"""# UTF-8
 #
-# Prismwake v{version_str} Windows PE Version Resource File (PyInstaller --version-file)
+# Prismwake v{hdr_label} Windows PE Version Resource File (PyInstaller --version-file)
 #
 VSVersionInfo(
   ffi=FixedFileInfo(
@@ -111,7 +136,7 @@ VSVersionInfo(
           '040904B0',
           [
             StringStruct('CompanyName', 'Prismwake Open Source Project'),
-            StringStruct('FileDescription', 'Prismwake — HDR Screenshot & Annotation Tool'),
+            StringStruct('FileDescription', 'Prismwake v{hdr_label} — HDR Studio & Screenshot Suite'),
             StringStruct('FileVersion', '{ver_quad}'),
             StringStruct('InternalName', 'Prismwake'),
             StringStruct('LegalCopyright', 'Copyright (c) 2026 Prismwake Contributors (MIT License)'),
@@ -418,7 +443,7 @@ def inspect_ico_frames(ico_path: Path) -> List[Tuple[int, int, int]]:
 
 
 def generate_all_prismwake_assets(
-    output_dir: Path, version_str: str = "0.2.0"
+    output_dir: Path, version_str: str = DEFAULT_ICON_VERSION
 ) -> dict:
     """
     Generates `prismwake-mark.svg`, `prismwake.ico`, and `prismwake_version_info.txt`
@@ -457,7 +482,7 @@ if __name__ == "__main__":
     import sys
 
     target_dir = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path(__file__).resolve().parent
-    ver = sys.argv[2].strip() if len(sys.argv) > 2 else "0.2.0"
+    ver = sys.argv[2].strip() if len(sys.argv) > 2 else DEFAULT_ICON_VERSION
     result = generate_all_prismwake_assets(target_dir, version_str=ver)
     verified = inspect_ico_frames(result["ico_path"])
     print(

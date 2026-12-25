@@ -15,7 +15,6 @@ permissions:
 jobs:
   build-windows:
     name: Build & Verify Prismwake.exe (Windows x64)
-    if: ${{ !contains(github.event.head_commit.message, '[release-only]') }}
     runs-on: windows-latest
 
     steps:
@@ -31,7 +30,7 @@ jobs:
           architecture: 'x64'
           cache: 'pip'
 
-      - name: Locate canonical Prismwake.py & verify APP_VERSION = "0.2.0"
+      - name: Locate canonical Prismwake.py & verify APP_VERSION = "0.3.0"
         id: meta
         shell: pwsh
         run: |
@@ -77,7 +76,7 @@ jobs:
           python -m pip install --upgrade pip wheel
           pip install -r requirements.txt
           pip install pyinstaller pytest
-          python -c "import importlib.metadata as metadata; import onnxruntime, rapidocr; print('Verified neural OCR packages:', onnxruntime.__version__, metadata.version('rapidocr'))"
+          python -c "import onnxruntime, rapidocr; print('Verified neural OCR packages:', onnxruntime.__version__, rapidocr.__version__)"
 
       - name: Stage & verify offline RapidOCR ONNX models and Tesseract fallback runtime
         shell: pwsh
@@ -229,6 +228,18 @@ jobs:
             --hidden-import capture.smart_modes `
             --hidden-import updater `
             --hidden-import updater.single_exe `
+            --hidden-import hdrstudio `
+            --hidden-import hdrstudio.color_science `
+            --hidden-import hdrstudio.diagnostics `
+            --hidden-import hdrstudio.document `
+            --hidden-import hdrstudio.exr_io `
+            --hidden-import hdrstudio.export_pipeline `
+            --hidden-import hdrstudio.scopes `
+            --hidden-import hdrstudio.presets `
+            --hidden-import hdrstudio.jxr_wic `
+            --hidden-import hdrstudio.hdr_compositor `
+            --hidden-import hdrstudio.monitor_profiles `
+            --hidden-import hdrstudio.studio_window `
             @dataArgs `
             $entry
 
@@ -238,7 +249,7 @@ jobs:
             exit 1
           }
           if (Test-Path -LiteralPath (Join-Path (Get-Location) "dist\HDRSnipFusion.exe")) {
-            Write-Error "Obsolete HDRSnipFusion.exe must not be built in v0.2.0+"
+            Write-Error "Obsolete HDRSnipFusion.exe must not be built in v0.3.0+"
             exit 1
           }
 
@@ -255,7 +266,21 @@ jobs:
             Write-Error "$($item.Name) size ($($item.Length) bytes) is unexpectedly small (< 5 MB)."
             exit 1
           }
-          python -c "import sys, pathlib; sys.path.insert(0, '.'); import Prismwake as m; ok, reason = m.validate_windows_pe_executable(pathlib.Path(r'$prismwakeExe')); print('PE check for', r'$prismwakeExe', ':', ok, reason); sys.exit(0 if ok else 1)"
+          function Format-ProcessArg([string]$arg) {
+            if ($null -eq $arg) { return '""' }
+            $escaped = $arg -replace '(\\*)"', '$1$1\"'
+            $escaped = $escaped -replace '(\\+)$', '$1$1'
+            return '"' + $escaped + '"'
+          }
+
+          $shaOutPath = Join-Path (Get-Location) "dist\Prismwake.exe.sha256"
+          if (Test-Path -LiteralPath $shaOutPath) { Remove-Item -LiteralPath $shaOutPath -Force }
+
+          python -c "import sys, pathlib; sys.path.insert(0, '.'); import Prismwake as m; exe = pathlib.Path(sys.argv[1]); ok, reason = m.validate_windows_pe_executable(exe); print('PE check for', exe, ':', ok, reason); sys.exit(0 if ok else 1)" "$prismwakeExe"
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "PE64 validation failed for $prismwakeExe (exit=$LASTEXITCODE)"
+            exit 1
+          }
 
           $fvi = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($prismwakeExe)
           Write-Host "PE FileVersionInfo: ProductName='$($fvi.ProductName)', FileDescription='$($fvi.FileDescription)', FileVersion='$($fvi.FileVersion)', ProductVersion='$($fvi.ProductVersion)'"
@@ -270,7 +295,8 @@ jobs:
 
           $verJsonPath = Join-Path $env:RUNNER_TEMP "compiled_ver_Prismwake.json"
           if (Test-Path -LiteralPath $verJsonPath) { Remove-Item -LiteralPath $verJsonPath -Force }
-          $proc = Start-Process -FilePath $prismwakeExe -ArgumentList @("--write-version-file", $verJsonPath) -Wait -PassThru -WindowStyle Hidden
+          $verArgStr = (@("--write-version-file", $verJsonPath) | ForEach-Object { Format-ProcessArg $_ }) -join ' '
+          $proc = Start-Process -FilePath $prismwakeExe -ArgumentList $verArgStr -Wait -PassThru -WindowStyle Hidden
           if ($proc.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $verJsonPath)) {
             Write-Error "Compiled Prismwake.exe --write-version-file failed (exit=$($proc.ExitCode))"
             exit 1
@@ -283,7 +309,8 @@ jobs:
 
           $ocrVerJsonPath = Join-Path $env:RUNNER_TEMP "compiled_ocr_verify.json"
           if (Test-Path -LiteralPath $ocrVerJsonPath) { Remove-Item -LiteralPath $ocrVerJsonPath -Force }
-          $procOcr = Start-Process -FilePath $prismwakeExe -ArgumentList @("--write-ocr-verify-file", $ocrVerJsonPath, "--require-neural") -Wait -PassThru -WindowStyle Hidden
+          $ocrArgStr = (@("--write-ocr-verify-file", $ocrVerJsonPath, "--require-neural") | ForEach-Object { Format-ProcessArg $_ }) -join ' '
+          $procOcr = Start-Process -FilePath $prismwakeExe -ArgumentList $ocrArgStr -Wait -PassThru -WindowStyle Hidden
           if (-not (Test-Path -LiteralPath $ocrVerJsonPath)) {
             Write-Error "Compiled Prismwake.exe --write-ocr-verify-file --require-neural failed to produce output file (exit=$($procOcr.ExitCode))"
             exit 1
@@ -340,53 +367,19 @@ jobs:
           $pyiWork = Join-Path $testRoot "build"
           $pyiDist = Join-Path $testRoot "dist_next"
           $pyiSpec = Join-Path $testRoot "spec"
-          # The test entry script and .spec live in RUNNER_TEMP. Resolve the
-          # checkout root explicitly or dynamic project modules and data can
-          # be excluded from the vNext executable.
-          $projectRoot = (Get-Location).Path
-          $iconAbs = (Resolve-Path -LiteralPath "prismwake.ico").Path
-          $versionAbs = (Resolve-Path -LiteralPath "prismwake_version_info.txt").Path
-          $vNextDataArgs = @(
-            "--add-data", "$iconAbs;.",
-            "--add-data", "$projectRoot\\THIRD_PARTY_LICENSES.md;.",
-            "--add-data", "$projectRoot\\tesseract_bundle;tesseract_bundle",
-            "--add-data", "$projectRoot\\rapidocr_models;rapidocr_models"
-          )
-          if (Test-Path -LiteralPath "prismwake-mark.svg") {
-            $vNextDataArgs += @("--add-data", "$projectRoot\\prismwake-mark.svg;.")
-          }
           pyinstaller --noconfirm --clean --onefile --windowed `
             --name "Prismwake_vNext" `
-            --icon $iconAbs `
-            --version-file $versionAbs `
+            --icon "prismwake.ico" `
+            --version-file "prismwake_version_info.txt" `
             --workpath $pyiWork `
             --distpath $pyiDist `
             --specpath $pyiSpec `
-            --paths $projectRoot `
             --collect-submodules PyQt6 `
-            --collect-all rapidocr `
-            --collect-all onnxruntime `
-            --hidden-import ocr `
-            --hidden-import ocr.engine `
-            --hidden-import ocr.backends `
-            --hidden-import onnxruntime `
-            --hidden-import onnxruntime.capi._pybind_state `
-            --hidden-import rapidocr `
-            --hidden-import cv2 `
-            --hidden-import pyclipper `
-            --hidden-import shapely `
-            --hidden-import omegaconf `
-            --hidden-import yaml `
-            --hidden-import history `
-            --hidden-import history.storage `
-            --hidden-import pinning `
-            --hidden-import pinning.manager `
-            --hidden-import capture `
-            --hidden-import capture.smart_modes `
-            --hidden-import updater `
-            --hidden-import updater.single_exe `
-            @vNextDataArgs `
             $nextSrc
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "PyInstaller build for Prismwake_vNext failed (exit=$LASTEXITCODE)"
+            exit 1
+          }
 
           $nextExe = Join-Path $pyiDist "Prismwake_vNext.exe"
           if (-not (Test-Path -LiteralPath $nextExe)) {
@@ -446,8 +439,7 @@ jobs:
               )
           finally:
               os.environ.pop("HDRSNIP_VERIFY_STARTUP_ONLY", None)
-          print(f"Updater result: rc={rc_update}, expected_sha={next_sha}, installed_sha={m.compute_file_sha256(installed_exe)}", flush=True)
-          assert rc_update == 0, f"Update helper returned {rc_update} instead of 0"
+          assert rc_update == 0
           assert m.compute_file_sha256(installed_exe) == next_sha
 
           vfail_dir = staging_root / "v9.9.9"
@@ -480,6 +472,10 @@ jobs:
           '@
           Set-Content -LiteralPath $testScript -Value $pyCode -Encoding UTF8
           python $testScript $baseExe $nextExe $baseVer $nextVer $testRoot
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "Single-EXE updater validation failed (exit=$LASTEXITCODE)"
+            exit 1
+          }
           Remove-Item -LiteralPath $testRoot -Recurse -Force -ErrorAction SilentlyContinue
 
       - name: Upload Windows build artifacts (Prismwake.exe + Prismwake.exe.sha256 + icon)
@@ -496,28 +492,86 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish verified Prismwake.exe and SHA-256 to v0.2.0 GitHub Release
-        if: steps.meta.outputs.is_tag == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.meta.outputs.app_version == '0.2.0')
+      - name: Publish Prismwake.exe and Prismwake.exe.sha256 to GitHub Release (Tag push only)
+        if: steps.meta.outputs.is_tag == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $tag = "v${{ steps.meta.outputs.app_version }}"
+          $tag = "${{ steps.meta.outputs.tag_name }}"
           $ver = "${{ steps.meta.outputs.app_version }}"
           $prismwakeExe = "${{ steps.verify_exe.outputs.prismwake_exe }}"
           $sha256 = "${{ steps.verify_exe.outputs.sha256 }}"
           $sizeBytes = "${{ steps.verify_exe.outputs.size_bytes }}"
 
+          $releaseTitle = "Prismwake $tag — HDR Studio"
           $notesFile = Join-Path $env:RUNNER_TEMP "release_notes_$tag.md"
-          Copy-Item -LiteralPath "RELEASE_NOTES_v0.2.0.md" -Destination $notesFile -Force
+          $bt = [char]96
+          $notesLines = @(
+            "## $releaseTitle",
+            '*Catch the light. Keep the detail.*',
+            '',
+            '### Official Standalone Windows 10/11 Executable',
+            "- **Asset**: ${bt}Prismwake.exe${bt} (64-bit standalone PyInstaller build with HDR Studio, offline RapidOCR ONNX neural + Tesseract fallback OCR, pinned screenshots, searchable SQLite history, and smart capture modes)",
+            "- **Checksum File**: ${bt}Prismwake.exe.sha256${bt}",
+            "- **Version**: ${bt}v$ver${bt}",
+            "- **Size**: ${bt}$sizeBytes${bt} bytes",
+            "- **SHA-256**: ${bt}$sha256${bt}",
+            '',
+            '```text',
+            "$sha256  Prismwake.exe",
+            '```'
+          )
+          $notesLines -join "`n" | Out-File -FilePath $notesFile -Encoding utf8
 
-          $releaseExists = $false
+          $prevEap = $ErrorActionPreference
+          $ErrorActionPreference = "Continue"
+          $repoOutput = & gh repo view "${{ github.repository }}" --json nameWithOwner 2>&1
+          $repoExit = $LASTEXITCODE
+          $ErrorActionPreference = $prevEap
+          $repoText = ($repoOutput | Out-String).Trim()
+          if ($repoExit -ne 0) {
+            Write-Error "Failed to verify accessible repository '${{ github.repository }}' before release lookup (exit=$repoExit): $repoText"
+            exit 1
+          }
+          $repoMeta = $null
           try {
-            gh release view $tag --repo "${{ github.repository }}" --json tagName 2>$null | Out-Null
-            $releaseExists = ($LASTEXITCODE -eq 0)
+            $repoMeta = $repoText | ConvertFrom-Json
           } catch {
+            Write-Error "Failed to parse gh repo view output for '${{ github.repository }}': $repoText"
+            exit 1
+          }
+          if (-not $repoMeta -or $repoMeta.nameWithOwner -ine "${{ github.repository }}") {
+            Write-Error "Repository verification mismatch: expected '${{ github.repository }}', got '$($repoMeta.nameWithOwner)'."
+            exit 1
+          }
+
+          $prevEap = $ErrorActionPreference
+          $ErrorActionPreference = "Continue"
+          $viewOutput = & gh release view $tag --repo "${{ github.repository }}" --json tagName 2>&1
+          $viewExit = $LASTEXITCODE
+          $ErrorActionPreference = $prevEap
+          $viewText = ($viewOutput | Out-String).Trim()
+
+          if ($viewExit -eq 0) {
+            $viewMeta = $null
+            try {
+              $viewMeta = $viewText | ConvertFrom-Json
+            } catch {
+              Write-Error "Failed to parse gh release view output for '$tag': $viewText"
+              exit 1
+            }
+            if (-not $viewMeta -or $viewMeta.tagName -ne $tag) {
+              Write-Error "gh release view returned unexpected tag '$($viewMeta.tagName)' (expected '$tag')."
+              exit 1
+            }
+            $releaseExists = $true
+          } elseif ($viewText -match '(?i)^\s*release not found\s*$') {
             $releaseExists = $false
+          } else {
+            Write-Error "Failed to query GitHub Release $tag (exit=$viewExit): $viewText"
+            exit 1
           }
 
           if (-not $releaseExists) {
@@ -525,37 +579,74 @@ jobs:
               "$prismwakeExe#Prismwake.exe" `
               "dist\Prismwake.exe.sha256#Prismwake.exe.sha256" `
               --repo "${{ github.repository }}" `
-              --title "Prismwake $tag — The Productivity Update" `
+              --title $releaseTitle `
               --notes-file $notesFile `
-              --target $env:GITHUB_SHA
+              --verify-tag
+            if ($LASTEXITCODE -ne 0) {
+              Write-Error "gh release create failed for $tag (exit=$LASTEXITCODE)"
+              exit 1
+            }
           } else {
             gh release upload $tag `
               "$prismwakeExe#Prismwake.exe" `
               "dist\Prismwake.exe.sha256#Prismwake.exe.sha256" `
               --repo "${{ github.repository }}" `
               --clobber
+            if ($LASTEXITCODE -ne 0) {
+              Write-Error "gh release upload failed for $tag (exit=$LASTEXITCODE)"
+              exit 1
+            }
+            gh release edit $tag `
+              --repo "${{ github.repository }}" `
+              --title $releaseTitle `
+              --notes-file $notesFile
+            if ($LASTEXITCODE -ne 0) {
+              Write-Error "gh release edit failed to update release notes for $tag (exit=$LASTEXITCODE)"
+              exit 1
+            }
           }
-          if ($LASTEXITCODE -ne 0) { throw "GitHub release create/upload failed (exit $LASTEXITCODE)" }
 
       - name: Verify published GitHub Release single-EXE asset & digest metadata
-        if: steps.meta.outputs.is_tag == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.meta.outputs.app_version == '0.2.0')
+        if: steps.meta.outputs.is_tag == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $tag = "v${{ steps.meta.outputs.app_version }}"
-          $expectedSha = "${{ steps.verify_exe.outputs.sha256 }}"
+          $tag = "${{ steps.meta.outputs.tag_name }}"
+          $expectedVer = "${{ steps.meta.outputs.app_version }}"
+          $expectedSha = ("${{ steps.verify_exe.outputs.sha256 }}").Trim().ToLowerInvariant()
           $expectedSize = [int64]"${{ steps.verify_exe.outputs.size_bytes }}"
 
-          $relJson = gh api "repos/${{ github.repository }}/releases/tags/$tag"
-          $rel = $relJson | ConvertFrom-Json
-
-          $exeAsset = $rel.assets | Where-Object { $_.name -eq "Prismwake.exe" } | Select-Object -First 1
-          if (-not $exeAsset) {
-            Write-Error "GitHub Release $tag is missing required asset 'Prismwake.exe'!"
+          if ($tag -ne "v$expectedVer") {
+            Write-Error "Tag '$tag' does not match expected 'v$expectedVer'."
             exit 1
           }
+
+          $relJson = & gh api "repos/${{ github.repository }}/releases/tags/$tag"
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "gh api failed to fetch release $tag (exit=$LASTEXITCODE)"
+            exit 1
+          }
+          $rel = $relJson | ConvertFrom-Json
+          if ($rel.tag_name -ne $tag -or $rel.draft -or $rel.prerelease) {
+            Write-Error "Release $tag metadata mismatch: tag_name='$($rel.tag_name)', draft=$($rel.draft), prerelease=$($rel.prerelease)."
+            exit 1
+          }
+
+          $allAssets = @($rel.assets)
+          $retiredAssets = @($allAssets | Where-Object { $_.name -match '(?i)^HDRSnipFusion(\.exe|\.exe\.sha256)?$' })
+          if ($retiredAssets.Count -gt 0) {
+            Write-Error "GitHub Release $tag must NOT contain retired alias asset(s): $(($retiredAssets | ForEach-Object { $_.name }) -join ', ')"
+            exit 1
+          }
+
+          $exeAssets = @($allAssets | Where-Object { $_.name -eq "Prismwake.exe" })
+          if ($exeAssets.Count -ne 1) {
+            Write-Error "GitHub Release $tag must contain exactly 1 'Prismwake.exe' asset (found $($exeAssets.Count))."
+            exit 1
+          }
+          $exeAsset = $exeAssets[0]
           if ($exeAsset.state -ne "uploaded") {
             Write-Error "Prismwake.exe asset state is '$($exeAsset.state)' (expected 'uploaded')."
             exit 1
@@ -564,9 +655,61 @@ jobs:
             Write-Error "Uploaded Prismwake.exe size ($($exeAsset.size)) does not match built size ($expectedSize)."
             exit 1
           }
-          $legacyAsset = $rel.assets | Where-Object { $_.name -eq "HDRSnipFusion.exe" }
-          if ($legacyAsset) {
-            Write-Error "GitHub Release $tag must NOT contain retired alias 'HDRSnipFusion.exe'!"
+
+          $shaAssets = @($allAssets | Where-Object { $_.name -eq "Prismwake.exe.sha256" })
+          if ($shaAssets.Count -ne 1) {
+            Write-Error "GitHub Release $tag must contain exactly 1 'Prismwake.exe.sha256' asset (found $($shaAssets.Count))."
             exit 1
           }
-          Write-Host "Successfully verified Prismwake.exe on GitHub Release $tag (url=$($exeAsset.browser_download_url))."
+          $shaAsset = $shaAssets[0]
+          if ($shaAsset.state -ne "uploaded" -or [int64]$shaAsset.size -le 0) {
+            Write-Error "Prismwake.exe.sha256 asset state/size invalid (state='$($shaAsset.state)', size=$($shaAsset.size))."
+            exit 1
+          }
+
+          $verifyDir = Join-Path $env:RUNNER_TEMP "verify_release_$tag"
+          if (Test-Path -LiteralPath $verifyDir) { Remove-Item -LiteralPath $verifyDir -Recurse -Force }
+          New-Item -ItemType Directory -Path $verifyDir -Force | Out-Null
+
+          & gh release download $tag --repo "${{ github.repository }}" --pattern "Prismwake.exe.sha256" --dir $verifyDir --clobber
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "Failed to download Prismwake.exe.sha256 for verification (exit=$LASTEXITCODE)"
+            exit 1
+          }
+          $downloadedShaFile = Join-Path $verifyDir "Prismwake.exe.sha256"
+          if (-not (Test-Path -LiteralPath $downloadedShaFile)) {
+            Write-Error "Downloaded Prismwake.exe.sha256 missing at $downloadedShaFile"
+            exit 1
+          }
+          $shaText = (Get-Content -LiteralPath $downloadedShaFile -Raw -Encoding UTF8).Trim()
+          if ($shaText -notmatch '^([0-9a-fA-F]{64})\s+\*?Prismwake\.exe$') {
+            Write-Error "Invalid Prismwake.exe.sha256 format: '$shaText'"
+            exit 1
+          }
+          $sidecarSha = $Matches[1].ToLowerInvariant()
+          if ($sidecarSha -ne $expectedSha) {
+            Write-Error "Prismwake.exe.sha256 checksum ($sidecarSha) does not match built EXE SHA-256 ($expectedSha)."
+            exit 1
+          }
+
+          $assetDigest = if ($exeAsset.PSObject.Properties['digest'] -and $exeAsset.digest) { ([string]$exeAsset.digest).Trim().ToLowerInvariant() } else { "" }
+          if ($assetDigest) {
+            if ($assetDigest -ne "sha256:$expectedSha") {
+              Write-Error "Uploaded Prismwake.exe digest '$assetDigest' does not match expected 'sha256:$expectedSha'."
+              exit 1
+            }
+          } else {
+            & gh release download $tag --repo "${{ github.repository }}" --pattern "Prismwake.exe" --dir $verifyDir --clobber
+            if ($LASTEXITCODE -ne 0) {
+              Write-Error "Failed to download Prismwake.exe for digest fallback verification (exit=$LASTEXITCODE)"
+              exit 1
+            }
+            $downloadedExe = Join-Path $verifyDir "Prismwake.exe"
+            $downloadedSha = (Get-FileHash -LiteralPath $downloadedExe -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($downloadedSha -ne $expectedSha) {
+              Write-Error "Downloaded Prismwake.exe SHA-256 ($downloadedSha) does not match built SHA-256 ($expectedSha)."
+              exit 1
+            }
+          }
+          Remove-Item -LiteralPath $verifyDir -Recurse -Force -ErrorAction SilentlyContinue
+          Write-Host "Successfully verified Prismwake.exe and Prismwake.exe.sha256 on GitHub Release $tag (sha256=$expectedSha, url=$($exeAsset.browser_download_url))."

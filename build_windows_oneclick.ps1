@@ -1,4 +1,4 @@
-# Prismwake v0.2.0 — One-Click Windows Standalone Builder & Offline Neural/Tesseract OCR Bundler
+# Prismwake v0.3.0 RC (HDR Studio) — One-Click Windows Standalone Builder & Offline Neural/Tesseract OCR Bundler
 # ===============================================================================================
 # Usage:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File .\build_windows_oneclick.ps1
@@ -38,6 +38,13 @@ function Assert-NativeSuccess([string]$step) {
     if ($LASTEXITCODE -ne 0) {
         throw "$step failed with exit code $LASTEXITCODE. See Prismwake-build.log for details."
     }
+}
+
+function Format-ProcessArg([string]$arg) {
+    if ($null -eq $arg) { return '""' }
+    $escaped = $arg -replace '(\\*)"', '$1$1\"'
+    $escaped = $escaped -replace '(\\+)$', '$1$1'
+    return '"' + $escaped + '"'
 }
 
 Write-Host "=== [1/7] Provisioning Build Python Environment & Installing Required Neural + GUI Dependencies ===" -ForegroundColor Cyan
@@ -211,8 +218,8 @@ if (-not (Test-Path (Join-Path $tessdataDir "eng.traineddata"))) {
     throw "Missing tesseract_bundle\tessdata\eng.traineddata"
 }
 
-Write-Host "=== [3/7] Generating Prismwake Multi-Size Windows Icon ===" -ForegroundColor Cyan
-& $buildPython make_prismwake_icon.py
+Write-Host "=== [3/7] Generating Prismwake Multi-Size Windows Icon & v0.3.0 PE Version Info ===" -ForegroundColor Cyan
+& $buildPython make_prismwake_icon.py . 0.3.0
 Assert-NativeSuccess "Prismwake icon generation"
 
 Write-Host "=== [4/7] Running Isolated Headless Tests, Native Qt Tests & Side-by-Side Neural Evaluation ===" -ForegroundColor Cyan
@@ -275,6 +282,18 @@ $pyiArgs = @(
     "--hidden-import", "capture.smart_modes",
     "--hidden-import", "updater",
     "--hidden-import", "updater.single_exe",
+    "--hidden-import", "hdrstudio",
+    "--hidden-import", "hdrstudio.color_science",
+    "--hidden-import", "hdrstudio.diagnostics",
+    "--hidden-import", "hdrstudio.document",
+    "--hidden-import", "hdrstudio.exr_io",
+    "--hidden-import", "hdrstudio.export_pipeline",
+    "--hidden-import", "hdrstudio.scopes",
+    "--hidden-import", "hdrstudio.presets",
+    "--hidden-import", "hdrstudio.jxr_wic",
+    "--hidden-import", "hdrstudio.hdr_compositor",
+    "--hidden-import", "hdrstudio.monitor_profiles",
+    "--hidden-import", "hdrstudio.studio_window",
     "--add-data", "prismwake.ico;.",
     "--add-data", "prismwake-mark.svg;.",
     "--add-data", "THIRD_PARTY_LICENSES.md;.",
@@ -283,24 +302,55 @@ $pyiArgs = @(
     "Prismwake.py"
 )
 
+$distExe = Join-Path $PSScriptRoot "dist\Prismwake.exe"
+$distSha = Join-Path $PSScriptRoot "dist\Prismwake.exe.sha256"
+if (Test-Path -LiteralPath $distSha) { Remove-Item -LiteralPath $distSha -Force }
+
 & $buildPython @pyiArgs
 Assert-NativeSuccess "PyInstaller Windows executable build"
 
-if (-not (Test-Path "dist\Prismwake.exe")) {
-    throw "PyInstaller failed to produce dist\Prismwake.exe"
+if (-not (Test-Path -LiteralPath $distExe)) {
+    throw "PyInstaller failed to produce $distExe"
 }
-if (Test-Path "dist\HDRSnipFusion.exe") {
-    throw "Legacy alias dist\HDRSnipFusion.exe must not be built in v0.2.0"
+if (Test-Path -LiteralPath (Join-Path $PSScriptRoot "dist\HDRSnipFusion.exe")) {
+    throw "Legacy alias dist\HDRSnipFusion.exe must not be built in v0.3.0+"
 }
 
-Write-Host "=== [6/7] Running Release-Blocking Packaged-EXE Neural & Fallback Self-Test ===" -ForegroundColor Cyan
+Write-Host "=== [6/7] Running Release-Blocking Packaged-EXE PE, Version & Neural/Fallback OCR Self-Tests ===" -ForegroundColor Cyan
+$expectedVer = (& $buildPython -c "import sys; sys.path.insert(0, '.'); import Prismwake as m; print(m.APP_VERSION)").Trim()
+Assert-NativeSuccess "Reading expected APP_VERSION from Prismwake.py"
+
+& $buildPython -c "import sys, pathlib; sys.path.insert(0, '.'); import Prismwake as m; ok, reason = m.validate_windows_pe_executable(pathlib.Path(sys.argv[1])); print('PE check:', ok, reason); sys.exit(0 if ok else 1)" "$distExe"
+Assert-NativeSuccess "PE64 executable header validation"
+
+$fvi = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($distExe)
+if ($fvi.ProductName -notlike "*Prismwake*" -or $fvi.FileDescription -notlike "*Prismwake*") {
+    throw "PE VersionInfo ProductName/FileDescription missing 'Prismwake': ProductName='$($fvi.ProductName)', FileDescription='$($fvi.FileDescription)'"
+}
+if (-not $fvi.FileVersion.StartsWith($expectedVer)) {
+    throw "PE FileVersion '$($fvi.FileVersion)' does not start with expected '$expectedVer'"
+}
+
+$verVerifyJson = Join-Path $PSScriptRoot "dist\version_verify.json"
+if (Test-Path -LiteralPath $verVerifyJson) { Remove-Item -LiteralPath $verVerifyJson -Force }
+$verArgStr = (@("--write-version-file", $verVerifyJson) | ForEach-Object { Format-ProcessArg $_ }) -join ' '
+$procVer = Start-Process -FilePath $distExe -ArgumentList $verArgStr -Wait -PassThru -NoNewWindow
+if ($procVer.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $verVerifyJson)) {
+    throw "Packaged dist\Prismwake.exe --write-version-file failed (exit code $($procVer.ExitCode))."
+}
+$verMeta = Get-Content -LiteralPath $verVerifyJson -Raw -Encoding UTF8 | ConvertFrom-Json
+if ($verMeta.version -ne $expectedVer -or $verMeta.tag -ne "v$expectedVer" -or -not $verMeta.packaged) {
+    throw "Packaged dist\Prismwake.exe version parity failed: $($verMeta | ConvertTo-Json -Compress)"
+}
+
 $ocrVerifyJson = Join-Path $PSScriptRoot "dist\ocr_verify.json"
-if (Test-Path $ocrVerifyJson) { Remove-Item $ocrVerifyJson -Force }
-$proc = Start-Process -FilePath "dist\Prismwake.exe" -ArgumentList @("--write-ocr-verify-file", $ocrVerifyJson, "--require-neural") -Wait -PassThru -NoNewWindow
-if (-not (Test-Path $ocrVerifyJson)) {
+if (Test-Path -LiteralPath $ocrVerifyJson) { Remove-Item -LiteralPath $ocrVerifyJson -Force }
+$ocrArgStr = (@("--write-ocr-verify-file", $ocrVerifyJson, "--require-neural") | ForEach-Object { Format-ProcessArg $_ }) -join ' '
+$proc = Start-Process -FilePath $distExe -ArgumentList $ocrArgStr -Wait -PassThru -NoNewWindow
+if (-not (Test-Path -LiteralPath $ocrVerifyJson)) {
     throw "Packaged dist\Prismwake.exe failed to write $ocrVerifyJson (exit code $($proc.ExitCode))."
 }
-$ocrMeta = Get-Content $ocrVerifyJson -Raw | ConvertFrom-Json
+$ocrMeta = Get-Content -LiteralPath $ocrVerifyJson -Raw -Encoding UTF8 | ConvertFrom-Json
 
 Write-Host ""
 Write-Host "=== Offline OCR Backend Self-Test Summary ===" -ForegroundColor Cyan
@@ -317,7 +367,7 @@ if ($proc.ExitCode -ne 0 -or -not $ocrMeta.ok -or -not $ocrMeta.neural_exe_infer
 }
 
 Write-Host "=== [7/7] Writing SHA-256 Checksum (dist\Prismwake.exe.sha256) ===" -ForegroundColor Cyan
-$hash = (Get-FileHash "dist\Prismwake.exe" -Algorithm SHA256).Hash.ToLower()
-"$hash  Prismwake.exe" | Set-Content -Path "dist\Prismwake.exe.sha256" -NoNewline -Encoding ascii
+$hash = (Get-FileHash -LiteralPath $distExe -Algorithm SHA256).Hash.ToLowerInvariant()
+"$hash  Prismwake.exe" | Set-Content -LiteralPath $distSha -NoNewline -Encoding ascii
 Write-Host "Build Complete! Output: dist\Prismwake.exe (SHA-256: $hash)" -ForegroundColor Green
 Stop-Transcript | Out-Null

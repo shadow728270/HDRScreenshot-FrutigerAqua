@@ -1,57 +1,66 @@
-# Prismwake — Catch the light. Keep the detail.
+# Prismwake v0.3.0 (`HDR Studio`) — Windows HDR Screenshot, Non-Destructive HDR Studio & Offline OCR Suite
 
-**Version:** `v0.2.0` (*The Productivity Update*)  
-**Platform:** Windows 10 & Windows 11 (x64)  
-**Canonical Executable:** `Prismwake.exe`  
-**Repository:** [https://github.com/shadow728270/HDRScreenshot-FrutigerAqua](https://github.com/shadow728270/HDRScreenshot-FrutigerAqua)  
-**Official Website:** [https://shadow728270.github.io/HDRScreenshot-FrutigerAqua/](https://shadow728270.github.io/HDRScreenshot-FrutigerAqua/)
+**Prismwake v0.3.0 (`HDR Studio` Release Candidate)** is a desktop HDR/SDR screenshot capture, non-destructive HDR tone-mapping studio, floating pin utility, searchable linked HDR/SDR history gallery, and offline neural/Tesseract OCR application for Windows 10 and Windows 11, styled with an authentic **Frutiger Aqua / Aero Gel** visual system.
 
 ---
 
-## Overview
+## Key Capabilities in v0.3.0 (`HDR Studio`)
 
-**Prismwake v0.2.0** expands Prismwake from an HDR-aware screenshot and annotation utility into a desktop productivity suite while preserving its signature **Frutiger Aqua** liquid-glass design and 64-bit half-float (`DXGI_FORMAT_R16G16B16A16_FLOAT`) scRGB HDR capture pipeline.
+### 1. Non-Destructive HDR Core & Lossless Float Export (`hdrstudio`)
+- **Scene-Referred Linear scRGB (`1.0 == 80.0 nits`, Rec.709 / sRGB Primaries, D65)**:
+  - Captures genuine 16-bit/32-bit IEEE-754 floating-point desktop surfaces (`DXGI_FORMAT_R16G16B16A16_FLOAT`) and preserves full scene luminance headroom above `1.0` (`80 nits`) and wide-gamut (`WCG`) negative scRGB excursions without premature 8-bit SDR clipping.
+  - Strictly validates HDR surface provenance (`validate_genuine_hdr_source`): 8-bit SDR captures are never mislabeled or exported as fake HDR files.
+- **Single & Dual Export Modes with Explicit Commit-Boundary State Machine (`ExportLifecycleState`)**:
+  - **SDR PNG (`.png`)**: Tone-mapped 8-bit sRGB PNG with full parameter & annotation parity, peak-channel highlight roll-off, perceptual highlight cross-talk desaturation, and wide-gamut negative scRGB gamut compression.
+  - **HDR OpenEXR (`.exr`)**: Scanline OpenEXR v2 (`HALF` float16 or `FLOAT` float32, `NONE`/`RLE`/`ZIPS`/`ZIP` compression) with embedded chromaticities, `whiteLuminance`, and Prismwake capture metadata. Stores unmodified scene-linear scRGB (`1.0 == 80 nits`) with strict `os.fsync`, parent-directory sync, and readback verification.
+  - **Windows HDR JPEG XR (`.jxr`)**: Genuine Windows Imaging Component (`WIC`, `CLSID_WICWmpEncoder`) 64bpp/128bpp float `.jxr` container when native Windows WIC float support is present (`probe_jxr_codec_capabilities()`).
+  - **Dual Export (`dual_png_exr` / `dual_png_jxr`)**: Atomically writes paired `.png` + `.exr` (or `.png` + `.jxr`) files sharing a synchronized stem with full pre-write conflict inspection (`Keep Existing & Save Copy`, `Overwrite`, `Cancel`), mid-commit `.rollback_bak` restoration if cancelled during `COMMITTING_FILES`, and post-commit late-cancel immunity once `FILES_COMMITTED` is reached.
 
-### Four Major Productivity Systems in v0.2.0
+### 2. Interactive Frutiger Aqua `HdrStudioWindow` & Pixel-Accurate Linear-scRGB Compositor (`hdrstudio/studio_window.py`, `hdrstudio/hdr_compositor.py`)
+- **Non-Destructive Tone-Mapping Engine**:
+  - Four tone-mapping operators: **Exact SDR + Highlight Knee (`sdr_exact_knee`)**, **ITU-R BT.2390 EETF (`bt2390_eetf`)**, **ACES Filmic (`aces_filmic`)**, and **Reinhard Extended (`reinhard_extended`)**.
+  - Continuous controls with paired `ResettableAquaSlider` + `QDoubleSpinBox` widgets (double-click any slider to reset to capture default):
+    - `sdr_white_nits` (`80..480` nits), `exposure_ev` (`-4.0..+4.0` EV), `highlights` (`-100..+100`), `shadows` (`-100..+100`), `contrast` (`0.50..2.00`), `saturation` (`0.00..2.00`), `knee_start` (`0.50..0.98`), `max_headroom` (`1.5..25.0`), `highlight_desaturation` (`0.00..1.00`), and `annotation_reference_white_nits` (`80..2000` nits).
+- **Linear-scRGB Annotation & Filter Compositing (Rect & Freehand Brush Modes)**:
+  - Composites vector strokes (`pen`, `line`, `arrow`, `rect`, `ellipse`, `callout`, `text`), flood-fill masks (`fill`), and region filters (`redact`, `blur`, `pixelate`) in both rectangular (`shape_mode="rect"`) and freehand brush (`shape_mode="brush"`, `*_brush`) modes directly in linear-scRGB float space while preserving untouched HDR pixels bit-for-bit.
+- **Real-Time Log-Nits Luminance Scopes & SDR Clipping Overlay**:
+  - 64-bin log-nits histogram (`0.1` to `10,000` nits) with vertical reference markers (`80 nits`, `SDR White`, `Target Peak`), dynamic range telemetry (`Min`, `Mean`, `P50`, `P90`, `P99`, `Peak` nits, `% > SDR White`), and toggleable SDR clipping overlay (amber single-channel clip, coral-red full-white clip). Uncalibrated HDR peak estimates (`1000 nits`) are explicitly labeled `Estimated`.
+- **A/B Split Comparison & Presets**:
+  - Single Slot A, Single Slot B, interactive draggable Split `A|B` wipe (`0.05..0.95`), Difference amplification view, Hold-for-Reference (`Space`), Copy `A->B` / `B->A`, Swap `A<->B`, and Linked Exposure.
+  - 5 built-in read-only factory presets (`Natural SDR`, `Vivid Gaming HDR`, `UI & Text Clarity`, `Highlight Recovery`, `Cinema Warmth`) plus custom user preset CRUD and JSON import/export.
 
-1. **Pinned Floating Screenshots (`pinning/`)**
-   - Pin any region selection, annotated screenshot, or history item as an independent top-level desktop window (`WindowStaysOnTopHint`).
-   - Freely draggable and 8-edge/corner resizable with aspect-ratio lock by default (`Shift` allows free resize).
-   - Hover toolbar & context menu with live **Opacity slider (`15%–100%`)** + presets (`Alt+Wheel`), **Click-Through toggle** (Win32 `WS_EX_TRANSPARENT` on Windows, with an independent interactive unlock control) with a top-right interactive **Click-Through Unlock Pill** (`👻 Click-Thru ON (Click to Control)`), `Alt+Shift` hover unlock, and tray **Unlock All Click-Through Pins**.
-   - Zoom presets (`25%`, `50%`, `75%`, `100%`, `150%`, `200%`, `300%`, `Fit`, `1:1` Reset Size, and `Ctrl+Wheel`), Lock Position, Toggle Always-on-Top (`📌 Top`), Duplicate Pin, Copy (`Ctrl+C`), Save As (`Ctrl+S`), Open Source in Editor, and `Esc` to close only the focused pin.
-   - Multi-monitor & mixed-DPI aware with automatic offscreen/disconnected-monitor recovery and capture exclusion (`SetWindowDisplayAffinity` + pre-capture hide/restore).
-
-2. **100% Offline Hybrid Neural + Region-Aware OCR (`ocr/`)**
-   - Extracts text from any screen region or saved screenshot 100% offline with zero cloud calls, zero telemetry, and no Windows Store package identity requirement.
-   - **Single Production Hybrid OCR Service (`HybridOcrOrchestrator` / `recognize_production_ocr`)**:
-     - **Primary Backend (`RapidOcrBackend`)**: Local CPU ONNX Runtime (`CPUExecutionProvider`) neural text detector + recognizer (`rapidocr` + `onnxruntime`) using bundled, SHA-256-verified PP-OCR ONNX models (`rapidocr_models/`) with native support for English and Italian (`eng`, `ita`, `eng+ita`) and zero runtime model downloads.
-     - **Automatic Fallback Backend (`TesseractOcrBackend`)**: Region-aware offline Tesseract (`tesseract.exe` + `eng.traineddata` & `ita.traineddata`) using connected-component white-core & Fisher linear discriminant text-island detection, single-pass stacked ROI recognition for multi-pill game HUDs and vivid colored buttons, bounded non-deadlocking subprocess pipe draining, and token/line-level partial-result salvage (`filter_and_salvage_partial_ocr_result`).
-   - **100% Automatic Image Optimization**: Quick OCR remains compact and uncluttered while Advanced OCR exposes the active backend (`Backend: RapidOCR (ONNX CPU)` vs `Backend: Tesseract fallback`), clickable line boxes in native screenshot coordinates, language/mode selection, and opt-in diagnostic bundle export.
-
-3. **Persistent Searchable Screenshot History (`history/`)**
-   - Local-first SQLite + FTS5 database at `%LOCALAPPDATA%\Prismwake\History\` (`history.db`, `images/`, `thumbnails/`).
-   - Privacy-first default (`saved_or_copied`): records saved, copied, pinned, or OCR-extracted captures and never records canceled captures.
-   - Asynchronous background OCR indexing via `recognize_production_ocr`, configurable retention limits (`Max History Items`, `Max Storage Size MB`, `Retention Period Days`), **Storage & Privacy Settings** deep link, Re-pin focus, Clear History, Delete Selected, and corruption recovery.
-
-4. **Unified Capture-Mode Flow & True Window Capture (`capture/`)**
-   - **Focused System Tray Menu**: Single primary **Capture** action (`Ctrl+Shift+X`), **History**, **Settings...**, **Open Screenshots Folder**, **Check for Updates...**, **Pinned & Diagnostics** submenu, and **Exit**.
-   - **In-Capture Mode HUD Bar**: Switch seamlessly between **Region (`1`)**, **Window (`2`)**, **Monitor (`3`)**, **OCR / Text (`4`)**, and **Delayed Capture (`5` — `3s` / `5s` / `10s`)** right inside the capture overlay.
-   - **True Window Capture**: Enumerates visible top-level windows in Z-order (`EnumWindows`, `DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS)`, `GetClientRect` + `ClientToScreen`), highlights the topmost window under the cursor live as you move the mouse, snaps the selection to that window's exact bounds when clicked (or switches to another window when clicked), and supports a live **Client Area (`W`)** toggle.
+### 3. Linked HDR/SDR Screenshot History, Fail-Closed Redaction & Write-Ahead Receipt Journaling (`history/storage.py`)
+- **SQLite Schema v3 (`HISTORY_SCHEMA_VERSION = 3`) with Pre-Migration `.bak` Backup**:
+  - Automatically backs up existing v0.2.0 `history.db` to `history.db.v2.bak` and `history.db.bak` prior to migrating to Schema v3 (`captures` + `capture_variants` + `capture_projects` + `deleted_captures` + `pending_journal_failures`).
+  - **One Logical History Entry Per Capture**: Saving `SDR PNG`, `HDR EXR`, `HDR JXR`, `Dual (PNG+EXR / PNG+JXR)`, or re-exporting from History links all file variants to the same `capture_id` without creating duplicate gallery cards.
+- **Non-Destructive Project Persistence, Fail-Closed Redaction & Write-Ahead Receipt Recovery**:
+  - Retains managed float16 `.exr` HDR sources (`hdr_sources/`) and versioned JSON project manifests (`projects/`, `HDR_PROJECT_MANIFEST_SCHEMA_VERSION = 1`) storing `ToneMapParameters`, crop/monitor metadata, `project_revision`, and all 18 canonical annotation properties (including JSON-safe `base64_v1` `compressed_mask` and `ndarray_v1` `mask`).
+  - **Fail-Closed Permanent Redaction**: Any `redact` (`rect` or `brush`) annotation saved to History is staged to a temporary `.exr`, read back and verified, backed up, and atomically replaced into `{capture_id}_source.exr` before committing manifest or SQLite metadata (`PermanentRedactionPersistenceError`).
+  - **Readback-Verified Write-Ahead Receipt Journal (`PENDING_EXPORT_RECEIPT_SCHEMA_VERSION = 1`)**: Writes, flushes, `fsync`s, atomically replaces, parent-directory syncs, and reads back `PendingHistoryExportReceipt` before entering the SQLite/manifest History transaction (`HistoryReceiptPersistenceError`), removes it upon History commit, and reconciles leftover receipts on startup and `HistoryWindow` open with crash-window idempotency, monotonic `project_revision` checks, and non-destructive quarantine (`pending_exports/quarantine/`).
 
 ---
 
-## Building `Prismwake.exe` on Windows 10/11
+## Automated Verification Suites
 
-Run the one-click builder from PowerShell or Command Prompt (or double-click `START_BUILD_KEEP_OPEN.cmd` / `build_windows_oneclick.bat`):
+```bash
+# 1. Compile all modules with zero warnings/errors
+python3 -W error -m py_compile Prismwake.py history/storage.py hdrstudio/hdr_compositor.py hdrstudio/export_pipeline.py hdrstudio/exr_io.py hdrstudio/document.py tests/test_prismwake_v030.py
 
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\build_windows_oneclick.ps1
+# 2. Run the v0.3.0 HDR Foundation, Studio, Windows Integration, Post-Build, Real-World HDR/WCG, Export-Integrity, Receipt-Reconciliation & Stabilization tests
+QT_QPA_PLATFORM=offscreen python3 tests/test_prismwake_v030.py
+
+# 3. Run the combined headless regression runner (v0.2.0 + v0.3.0 suites + RapidOCR & Tesseract gates)
+python3 tests/run_headless_tests.py
+
+# 4. Run GUI smoke test (Overlay, OCR, Pins, History, 4-Layer Annotations & HDR Studio)
+QT_QPA_PLATFORM=offscreen python3 tests/smoke_qt_gui.py
+
+# 5. Run standalone HDR & WCG capture validation probe (synthetic + physical Windows 11 probe)
+python3 tools/validate_windows_hdr_capture.py
 ```
 
-- **Python Environment Note**: If your global Python installation is Python 3.14, `build_windows_oneclick.ps1` automatically locates or provisions a side-by-side Python 3.12 user-scope installation into a project-local `.venv_build` virtual environment (leaving your global Python 3.14 untouched), installs pinned `rapidocr` and `onnxruntime` CPU wheels, stages and hash-verifies the ONNX models into `rapidocr_models/`, builds `dist\Prismwake.exe`, and runs the release-blocking 5-gate neural + fallback self-test (`--write-ocr-verify-file dist\ocr_verify.json --require-neural`).
 
----
+## Verification Status (2026-12-10)
 
-## Single-Executable Architecture & Upgrading to v0.2.0
-
-Starting in **Prismwake v0.2.0**, `Prismwake.exe` is the sole Windows executable built and published alongside `Prismwake.exe.sha256` (`HDRSnipFusion.exe` is retired and never built).
+- **Linux Headless & Offscreen Qt Suites**: Combined headless runner (`tests/run_headless_tests.py`, covering both v0.2.0 and v0.3.0 suites), `py_compile -W error`, `tests/smoke_qt_gui.py`, root contract suites (`test_legacy_updater_contract.py`, `test_prismwake_v013.py`, `test_prismwake_v014.py`), and synthetic TestUFO HDR/WCG probe (`tools/validate_windows_hdr_capture.py`).
+- **Requires Native Windows 11**: Native PyQt6 GUI smoke, NTFS `mklink /J` junction & file-sharing-violation checks, one-click EXE build + offline neural OCR verification, live DXGI scRGB capture, and native WIC `.jxr` encoding.
