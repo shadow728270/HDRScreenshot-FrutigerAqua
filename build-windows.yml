@@ -171,6 +171,15 @@ jobs:
             exit 1
           }
 
+          # Ensure temporary paths and resolved Windows filenames have identical spellings.
+          python -c "import tempfile, pathlib; p=pathlib.Path(tempfile.gettempdir()); print('Default test temp:', p, 'resolved:', p.resolve())"
+          $testTmp = Join-Path $env:RUNNER_TEMP "pwtests"
+          New-Item -ItemType Directory -Path $testTmp -Force | Out-Null
+          $env:TMPDIR = (python -c "import sys,pathlib; print(pathlib.Path(sys.argv[1]).resolve(strict=True))" $testTmp).Trim()
+          $env:TEMP = $env:TMPDIR
+          $env:TMP = $env:TMPDIR
+          python -c "import pathlib,tempfile; p=pathlib.Path(tempfile.gettempdir()); print('Test temp:',p); assert str(p)==str(p.resolve())"
+          if ($LASTEXITCODE -ne 0) { throw "Could not normalize test directory" }
           python -u tests/run_headless_tests.py
           if ($LASTEXITCODE -ne 0) {
             Write-Error "Headless test suite failed with exit code $LASTEXITCODE"
