@@ -377,10 +377,14 @@ jobs:
           $pyiWork = Join-Path $testRoot "build"
           $pyiDist = Join-Path $testRoot "dist_next"
           $pyiSpec = Join-Path $testRoot "spec"
+          $sourceRoot = (Get-Location).Path
+          $testIcon = (Resolve-Path -LiteralPath "prismwake.ico").Path
+          $testVersion = (Resolve-Path -LiteralPath "prismwake_version_info.txt").Path
           pyinstaller --noconfirm --clean --onefile --windowed `
             --name "Prismwake_vNext" `
-            --icon "prismwake.ico" `
-            --version-file "prismwake_version_info.txt" `
+            --paths $sourceRoot `
+            --icon $testIcon `
+            --version-file $testVersion `
             --workpath $pyiWork `
             --distpath $pyiDist `
             --specpath $pyiSpec `
