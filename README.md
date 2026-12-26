@@ -1,6 +1,8 @@
 # Prismwake v0.3.0 (`HDR Studio`) — Windows HDR Screenshot, Non-Destructive HDR Studio & Offline OCR Suite
 
-**Prismwake v0.3.0 (`HDR Studio` Release Candidate)** is a desktop HDR/SDR screenshot capture, non-destructive HDR tone-mapping studio, floating pin utility, searchable linked HDR/SDR history gallery, and offline neural/Tesseract OCR application for Windows 10 and Windows 11, styled with an authentic **Frutiger Aqua / Aero Gel** visual system.
+[Download Prismwake.exe for Windows](https://github.com/shadow728270/HDRScreenshot-FrutigerAqua/releases/latest/download/Prismwake.exe) · [Release notes and checksums](https://github.com/shadow728270/HDRScreenshot-FrutigerAqua/releases/latest)
+
+**Prismwake v0.3.0 (`HDR Studio`)** is a desktop HDR/SDR screenshot capture, non-destructive HDR tone-mapping studio, floating pin utility, searchable linked HDR/SDR history gallery, and offline neural/Tesseract OCR application for Windows 10 and Windows 11, styled with an authentic **Frutiger Aqua / Aero Gel** visual system.
 
 ---
 

@@ -1,0 +1,59 @@
+name: Publish verified Prismwake v0.3.0 Windows build
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-v030-verified-artifact.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    if: github.repository == 'shadow728270/HDRScreenshot-FrutigerAqua'
+    runs-on: ubuntu-latest
+    env:
+      GH_REPO: shadow728270/HDRScreenshot-FrutigerAqua
+      SOURCE: 32ca799c2510d91dc179cfdd7d7910424536a940
+      BUILD_RUN: '51907665284'
+      EXPECTED: 'ab19bb6a069f3ece8bc01343abbc2420b5920bbca69d830515eb6daa9f38bd03'
+      SIZE: '300425335'
+    steps:
+      - name: Confirm the exact successful Windows run and source revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/runs/$BUILD_RUN" | jq -e --arg src "$SOURCE" '.head_sha == $src and .conclusion == "success" and .path == ".github/workflows/build-windows.yml" and .head_branch == "main" and .event == "push"'
+          test "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)" = v0.2.0
+          test "$(gh api "repos/$GH_REPO/commits/$GITHUB_SHA" --jq '.parents[0].sha')" = "$SOURCE"
+          test "$(gh api "repos/$GH_REPO/git/matching-refs/tags/v0.3.0" --jq 'length')" = 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: Prismwake-Windows-x64-v0.3.0
+          run-id: 51907665284
+          github-token: ${{ github.token }}
+          path: verified
+      - name: Verify both files and publish the stable desktop update
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd verified/dist
+          test "$(stat -c %s Prismwake.exe)" = "$SIZE"
+          echo "$EXPECTED  Prismwake.exe" | sha256sum -c -
+          test "$(tr -d '\r\n' < Prismwake.exe.sha256)" = "$EXPECTED  Prismwake.exe"
+          cat > "$RUNNER_TEMP/notes.md" <<EOF
+          ## Prismwake v0.3.0 — HDR Studio and Full Aero
+          - Capture with a compact Aero toolbar, contextual tools and a full annotation palette.
+          - Tune HDR with A/B previews, linked exposure, monitor profiles and highlight controls.
+          - Reopen editable captures from History and export paired SDR PNG and HDR files.
+          - Includes offline OCR and improvements to interactive preview and toolbar rendering.
+
+          **Updating from v0.2.0** — Open the Prismwake tray menu, choose **Check for Updates**, then follow the restart prompt. For manual installs download Prismwake.exe.
+
+          **SHA-256**
+          \`\`\`
+          $EXPECTED  Prismwake.exe
+          \`\`\`
+          EOF
+          gh release create v0.3.0 Prismwake.exe Prismwake.exe.sha256 --repo "$GH_REPO" --target "$SOURCE" --latest --title "Prismwake v0.3.0 — HDR Studio and Full Aero" --notes-file "$RUNNER_TEMP/notes.md"
+          gh api "repos/$GH_REPO/releases/latest" | jq -e --arg sha "sha256:$EXPECTED" --argjson size "$SIZE" '.tag_name == "v0.3.0" and .draft == false and .prerelease == false and ([.assets[] | select(.name=="Prismwake.exe" and .state=="uploaded" and .size==$size and .digest==$sha)] | length)==1 and ([.assets[] | select(.name=="Prismwake.exe.sha256" and .state=="uploaded")] | length)==1'
